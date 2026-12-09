@@ -8,90 +8,210 @@
 </head>
 <body>
   <div class="room">
-    <div class="window-skyline">
-      <canvas id="skyCanvas" width="900" height="190"></canvas>
-      <div class="sky-info">
-        <span id="nightClock">00:30 AM</span>
-        <span>今夜已点亮 <strong id="litCount">0 / 6</strong> 扇窗</span>
+    <!-- 窗外城市天际线 -->
+    <header class="window-skyline">
+      <canvas id="skyCanvas" width="960" height="220" aria-label="深夜城市夜景天际线"></canvas>
+      <div class="sky-hud-left">
+        <span class="station-badge">FM 88.0–108.0</span>
+        <span class="dawn-stage" id="dawnStage">午夜微雨</span>
       </div>
-    </div>
+      <div class="sky-info">
+        <span id="nightClock" class="clock-pill">00:30 AM</span>
+        <span>点亮 <strong id="litCount">0 / 8</strong> 扇窗</span>
+        <span class="res-pill" title="氛围深度共鸣次数">✨ <strong id="resCount">0</strong></span>
+        <button id="btnSleepTimer" class="hud-btn" title="设置睡眠定时淡出">🌙 <span id="sleepLabel">定时</span></button>
+      </div>
+    </header>
 
     <main class="console">
-      <section class="radio-deck">
+      <!-- 左侧：复古广播调音台 -->
+      <section class="radio-deck" aria-label="调频广播台">
         <div class="deck-top">
           <div>
             <h1>深夜调频电台</h1>
-            <p class="sub">FM 88.0 — 108.0 MHz · 转动旋钮寻找失眠者的电波</p>
+            <p class="sub">MIDNIGHT RADIO · 转动旋钮，接通失眠者的电波</p>
           </div>
           <div class="deck-btns">
-            <button id="btnLog" class="btn">📻 今夜日志</button>
-            <button id="btnAudio" class="btn primary">开启电台声音</button>
+            <button id="btnScan" class="btn" title="自动搜寻下一位未点亮的听众 (快捷键 S)">📡 搜台</button>
+            <button id="btnLog" class="btn" title="查看今夜日志与破晓明信片 (快捷键 L)">📻 日志</button>
+            <button id="btnAudio" class="btn primary" title="开启或静音电台声音 (快捷键 Space)">开启声音</button>
           </div>
         </div>
 
+        <!-- 频率显示 + CRT示波器 + LED信号表 -->
         <div class="tuner-display">
           <div class="freq-readout">
-            <span id="freqVal">90.0</span>
-            <small>MHz</small>
+            <div class="freq-status">
+              <span id="lockBadge" class="lock-badge">STATIC</span>
+            </div>
+            <div class="freq-num-row">
+              <span id="freqVal">90.0</span>
+              <small>MHz</small>
+            </div>
           </div>
-          <canvas id="scopeCanvas" width="380" height="76"></canvas>
+
+          <div class="scope-wrap">
+            <canvas id="scopeCanvas" width="420" height="84" aria-label="实时音频示波器"></canvas>
+          </div>
+
           <div class="signal-meter">
-            <span>信号强度</span>
-            <div class="sig-bar"><div id="sigFill"></div></div>
+            <div class="sig-head">
+              <span>SIGNAL</span>
+              <strong id="sigPct">5%</strong>
+            </div>
+            <div class="sig-leds" id="sigLeds" aria-hidden="true">
+              <span></span><span></span><span></span><span></span>
+              <span></span><span></span><span></span><span></span>
+            </div>
+            <div class="master-vol-wrap" title="主音量">
+              <span>🔊</span>
+              <input type="range" id="masterVol" min="0" max="100" value="80" aria-label="主音量" />
+            </div>
           </div>
         </div>
 
-        <div class="tuner-slider-wrap">
-          <input type="range" id="freqSlider" min="88.0" max="108.0" step="0.1" value="90.0" />
-          <div class="freq-marks">
-            <span>88</span><span>92</span><span>96</span><span>100</span><span>104</span><span>108</span>
+        <!-- 玻璃发光刻度盘 + 实体旋钮 + 滑杆 -->
+        <div class="tuner-controls">
+          <div class="dial-area">
+            <div class="dial-scale" id="dialScale" aria-label="调频刻度盘">
+              <div class="dial-ticks">
+                <span>88</span><span>92</span><span>96</span><span>100</span><span>104</span><span>108</span>
+              </div>
+              <div class="dial-pins" id="dialPins"></div>
+              <div class="dial-needle" id="dialNeedle"></div>
+            </div>
+            <div class="slider-step-row">
+              <button id="btnStepDown" class="step-btn" aria-label="降低 0.1 MHz">−</button>
+              <input type="range" id="freqSlider" min="88.0" max="108.0" step="0.1" value="90.0" aria-label="调频滑杆" />
+              <button id="btnStepUp" class="step-btn" aria-label="升高 0.1 MHz">+</button>
+            </div>
+            <div class="radar-hint" id="radarHint">转动旋钮或滚轮寻找微弱信号…</div>
           </div>
-          <div class="hint-freqs" id="hintFreqs">提示：拖动上方调频滑杆（或滚动鼠标滚轮），信号满格时自动接通来电</div>
+
+          <div class="knob-wrap" title="上下/左右拖动旋钮调频">
+            <div class="tuner-knob" id="tunerKnob" role="slider" tabindex="0" aria-label="旋转调频旋钮" aria-valuemin="88" aria-valuemax="108" aria-valuenow="90">
+              <div class="knob-indicator"></div>
+            </div>
+            <span class="knob-label">TUNING</span>
+          </div>
         </div>
 
+        <!-- 6轨氛围混音台 + 预设 -->
         <div class="mixer">
-          <h3>氛围配乐台（点击叠加实时白噪音与和弦）</h3>
-          <div class="tracks">
-            <button class="track-btn" data-track="rain">🌧️ 细雨声</button>
-            <button class="track-btn" data-track="fire">🔥 壁炉噼啪</button>
-            <button class="track-btn" data-track="wave">🌊 深夜海浪</button>
-            <button class="track-btn" data-track="chord">🎹 暖夜和弦</button>
+          <div class="mixer-head">
+            <h3>氛围配乐台（叠加白噪音，匹配听众偏爱触发共鸣 ✨）</h3>
+            <div class="preset-bar" id="presetBar"></div>
           </div>
+          <div class="tracks-grid" id="tracksGrid"></div>
         </div>
       </section>
 
-      <section class="caller-card" id="callerCard">
+      <!-- 右侧：实时来电卡片 -->
+      <section class="caller-card" id="callerCard" aria-live="polite">
+        <!-- 未接通状态 -->
         <div class="caller-empty" id="callerEmpty">
-          <p>沙沙的电流声在空气里流淌…</p>
-          <p class="muted">试着慢慢转动调频滑杆，在 88.0 ~ 108.0 MHz 之间寻找微弱的人声信号。</p>
+          <div class="empty-wave" aria-hidden="true">
+            <span></span><span></span><span></span><span></span><span></span>
+          </div>
+          <p class="empty-title">沙沙的电流声在空气里流淌…</p>
+          <p class="muted">在 88.0 ~ 108.0 MHz 之间慢慢旋转调频旋钮，捕捉失眠者的微弱电波。</p>
+          <div class="shortcut-tips">
+            <span><kbd>←</kbd><kbd>→</kbd> 微调</span>
+            <span><kbd>Shift</kbd>+方向 快调</span>
+            <span><kbd>S</kbd> 自动搜台</span>
+            <span><kbd>Space</kbd> 开关声</span>
+          </div>
+          <button id="btnEmptyScan" class="btn primary scan-cta">📡 搜寻下一段电波</button>
         </div>
 
+        <!-- 听众来电状态 -->
         <div class="caller-live hidden" id="callerLive">
           <div class="caller-head">
-            <span class="live-dot">ON AIR</span>
-            <h2 id="callerName">听众</h2>
+            <span class="live-dot" id="liveBadge">ON AIR</span>
+            <div class="caller-title-wrap">
+              <h2 id="callerName">听众</h2>
+              <div class="caller-meta">
+                <span id="callerLoc">城市角落</span>
+                <span>·</span>
+                <span id="callerMood">深夜</span>
+              </div>
+            </div>
             <span class="caller-freq" id="callerFreq">91.4 MHz</span>
           </div>
-          <p class="caller-story" id="callerStory"></p>
-          <div class="reply-box">
-            <div class="reply-label">选一句寄语送给 Ta（搭配氛围音更治愈）：</div>
+
+          <div class="vibe-bar" id="vibeBar">
+            <span class="vibe-label">偏爱氛围：</span>
+            <span class="vibe-tracks" id="vibeTracks"></span>
+            <span class="vibe-status" id="vibeStatus"></span>
+          </div>
+
+          <div class="story-box" id="storyBox" title="点击立即显示全文">
+            <p class="caller-story" id="callerStory"></p>
+            <p class="caller-scene hidden" id="callerScene"></p>
+          </div>
+
+          <div class="reply-box" id="replyBox">
+            <div class="reply-label">选一句寄语送给 Ta（打开偏爱氛围音可触发深度共鸣）：</div>
             <div id="replyOptions" class="reply-options"></div>
           </div>
+
           <div id="callerFeedback" class="feedback hidden"></div>
+          <div id="resonanceFeedback" class="resonance-box hidden"></div>
+
+          <div id="nextActionRow" class="next-action-row hidden">
+            <button id="btnNextCaller" class="btn primary">继续搜寻下一位听众 →</button>
+            <button id="btnOpenPostcard" class="btn hidden">🌅 查看破晓明信片</button>
+          </div>
         </div>
       </section>
     </main>
 
-    <div id="logModal" class="modal-bg hidden">
+    <!-- 日志与破晓明信片弹窗 -->
+    <div id="logModal" class="modal-bg hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
       <div class="modal-box">
         <div class="modal-head">
-          <h2>今夜广播日志</h2>
+          <h2 id="modalTitle">今夜广播日志</h2>
           <button id="btnCloseLog" class="btn">关闭</button>
         </div>
-        <div id="logList" class="log-list"></div>
+
+        <div class="modal-tabs">
+          <button class="tab-btn active" data-tab="records">📻 来电记录</button>
+          <button class="tab-btn" data-tab="postcard">🌅 破晓明信片 &amp; 存档</button>
+        </div>
+
+        <div id="tabRecords" class="tab-panel">
+          <div id="logList" class="log-list"></div>
+        </div>
+
+        <div id="tabPostcard" class="tab-panel hidden">
+          <div class="postcard-section">
+            <p class="postcard-desc" id="postcardDesc">点亮更多城市灯火，即可生成专属于今晚的破晓纪念明信片。</p>
+            <div class="postcard-preview-wrap">
+              <img id="postcardImg" alt="破晓纪念明信片预览" />
+            </div>
+            <div class="postcard-actions">
+              <button id="btnDownloadPostcard" class="btn primary">⬇️ 保存纪念明信片 (.png)</button>
+              <button id="btnResetNight" class="btn danger">🔄 重新开启今夜</button>
+            </div>
+            <div id="resetConfirmBox" class="reset-confirm hidden">
+              <span>确定要清空今夜的收听记录、重新从 00:30 开始吗？</span>
+              <div>
+                <button id="btnConfirmReset" class="btn danger">确认重置</button>
+                <button id="btnCancelReset" class="btn">取消</button>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
+
+    <!-- 轻提示 Toast -->
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   </div>
+
+  <script src="js/data.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/visuals.js"></script>
   <script src="js/game.js"></script>
 </body>
 </html>
