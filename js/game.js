@@ -6,6 +6,22 @@
   const scopeCanvas = document.getElementById("scopeCanvas");
   const scopeCtx = scopeCanvas.getContext("2d");
 
+  const SKY_W = 900, SKY_H = 190;
+  const SCOPE_W = 380, SCOPE_H = 76;
+
+  function setupDPR() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    skyCanvas.width = Math.round(SKY_W * dpr);
+    skyCanvas.height = Math.round(SKY_H * dpr);
+    skyCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    scopeCanvas.width = Math.round(SCOPE_W * dpr);
+    scopeCanvas.height = Math.round(SCOPE_H * dpr);
+    scopeCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  setupDPR();
+  window.addEventListener("resize", setupDPR);
+
   const freqSlider = document.getElementById("freqSlider");
   const freqVal = document.getElementById("freqVal");
   const sigFill = document.getElementById("sigFill");
@@ -93,10 +109,48 @@
     }
   ];
 
+  const STORE_KEY = "midnight_radio_save_v1";
   let currentFreq = 90.0;
+  let currentStrength = 0.05;
   let activeCaller = null;
   let comforted = new Set();
   let logs = [];
+
+  function saveState() {
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify({
+        freq: currentFreq,
+        comforted: Array.from(comforted),
+        logs
+      }));
+    } catch (e) {}
+  }
+
+  function updateClockAndCount() {
+    litCount.textContent = `${comforted.size} / ${CALLERS.length}`;
+    const hrs = Math.floor(comforted.size * 0.75);
+    const mins = comforted.size % 2 === 0 ? "30" : "05";
+    nightClock.textContent = `0${hrs}:${mins} AM`;
+  }
+
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") {
+          if (typeof parsed.freq === "number" && parsed.freq >= 88 && parsed.freq <= 108) {
+            currentFreq = parsed.freq;
+          }
+          if (Array.isArray(parsed.comforted)) comforted = new Set(parsed.comforted);
+          if (Array.isArray(parsed.logs)) logs = parsed.logs;
+        }
+      }
+    } catch (e) {}
+    freqSlider.value = currentFreq.toFixed(1);
+    freqVal.textContent = currentFreq.toFixed(1);
+    updateClockAndCount();
+  }
 
   // Web Audio procedural synth
   let audioCtx = null;
@@ -113,10 +167,11 @@
 
   function initAudio() {
     if (audioCtx) return;
-    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    audioCtx = new AC();
     const noiseBuf = createNoiseBuffer(audioCtx);
 
-    // Static radio hiss
     const src = audioCtx.createBufferSource();
     src.buffer = noiseBuf;
     src.loop = true;
@@ -124,13 +179,12 @@
     bp.type = "bandpass";
     bp.frequency.value = 1400;
     staticGain = audioCtx.createGain();
-    staticGain.gain.value = 0.05;
+    staticGain.gain.value = 0;
     src.connect(bp);
     bp.connect(staticGain);
     staticGain.connect(audioCtx.destination);
     src.start();
 
-    // Ambient tracks
     const makeFilteredNoise = (type, freq, q, gainAmt) => {
       const s = audioCtx.createBufferSource();
       s.buffer = noiseBuf;
@@ -152,7 +206,6 @@
     trackNodes.fire = makeFilteredNoise("bandpass", 320, 1.8, 0.07);
     trackNodes.wave = makeFilteredNoise("lowpass", 420, 0.9, 0.08);
 
-    // Warm Lo-fi chord drone
     const chordGain = audioCtx.createGain();
     chordGain.gain.value = 0;
     const lp = audioCtx.createBiquadFilter();
@@ -181,9 +234,10 @@
       }
     }
     const strength = Math.max(0.05, Math.min(1, 1 - bestDist / 1.4));
+    currentStrength = strength;
     sigFill.style.width = Math.round(strength * 100) + "%";
 
-    if (staticGain && audioOn) {
+    if (staticGain && audioOn && audioCtx) {
       staticGain.gain.setTargetAtTime(0.065 * (1 - strength * 0.88), audioCtx.currentTime, 0.06);
     }
 
@@ -192,7 +246,7 @@
         activeCaller = best;
         renderCaller(best);
       }
-    } else {
+    } else if (activeCaller !== null) {
       activeCaller = null;
       callerLive.classList.add("hidden");
       callerEmpty.classList.remove("hidden");
@@ -222,10 +276,8 @@
       btn.addEventListener("click", () => {
         comforted.add(c.id);
         logs.push({ name: c.name, freq: c.freq, reply: rep, thanks: c.thanks });
-        litCount.textContent = `${comforted.size} / ${CALLERS.length}`;
-        const hrs = Math.floor(comforted.size * 0.75);
-        const mins = comforted.size % 2 === 0 ? "30" : "05";
-        nightClock.textContent = `0${hrs}:${mins} AM`;
+        updateClockAndCount();
+        saveState();
         replyOptions.innerHTML = "";
         callerFeedback.textContent = c.thanks + (comforted.size === CALLERS.length ? "\n\n🌅 天边泛起鱼肚白，今晚所有失眠的灵魂都安然入睡了。感谢你的深夜陪伴！" : "");
         callerFeedback.classList.remove("hidden");
@@ -234,21 +286,20 @@
     });
   }
 
-  // Draw city skyline + stars + rain
   const buildings = Array.from({ length: 18 }, (_, i) => ({
     x: i * 52,
     w: 44 + (i % 3) * 8,
     h: 60 + ((i * 37) % 85)
   }));
   const raindrops = Array.from({ length: 55 }, () => ({
-    x: Math.random() * 900,
-    y: Math.random() * 190,
+    x: Math.random() * SKY_W,
+    y: Math.random() * SKY_H,
     s: 120 + Math.random() * 110
   }));
 
   function drawSkyline(t) {
     const progress = comforted.size / CALLERS.length;
-    const grad = skyCtx.createLinearGradient(0, 0, 0, 190);
+    const grad = skyCtx.createLinearGradient(0, 0, 0, SKY_H);
     if (progress >= 1) {
       grad.addColorStop(0, "#1d2b53");
       grad.addColorStop(0.65, "#6b496e");
@@ -258,9 +309,8 @@
       grad.addColorStop(1, "#16203d");
     }
     skyCtx.fillStyle = grad;
-    skyCtx.fillRect(0, 0, 900, 190);
+    skyCtx.fillRect(0, 0, SKY_W, SKY_H);
 
-    // Stars
     skyCtx.fillStyle = "rgba(255,255,255,0.55)";
     for (let i = 0; i < 36; i++) {
       const sx = (i * 89) % 880 + 10;
@@ -271,12 +321,11 @@
     }
     skyCtx.globalAlpha = 1;
 
-    // Buildings & warm windows
     buildings.forEach((b, idx) => {
       skyCtx.fillStyle = "#0a0e1a";
-      skyCtx.fillRect(b.x, 190 - b.h, b.w, b.h);
+      skyCtx.fillRect(b.x, SKY_H - b.h, b.w, b.h);
       const isLitBuilding = idx % 3 === 1 && Math.floor(idx / 3) < comforted.size;
-      for (let wy = 190 - b.h + 10; wy < 176; wy += 16) {
+      for (let wy = SKY_H - b.h + 10; wy < 176; wy += 16) {
         for (let wx = b.x + 8; wx < b.x + b.w - 10; wx += 12) {
           if (isLitBuilding) {
             skyCtx.fillStyle = "#f4b259";
@@ -289,11 +338,10 @@
       }
     });
 
-    // Subtle rain
     skyCtx.strokeStyle = "rgba(180, 210, 255, 0.22)";
     skyCtx.lineWidth = 1;
     raindrops.forEach((r) => {
-      r.y = (r.y + r.s * 0.016) % 190;
+      r.y = (r.y + r.s * 0.016) % SKY_H;
       skyCtx.beginPath();
       skyCtx.moveTo(r.x, r.y);
       skyCtx.lineTo(r.x - 2, r.y + 8);
@@ -303,11 +351,11 @@
 
   function drawScope(t, strength) {
     scopeCtx.fillStyle = "#07120e";
-    scopeCtx.fillRect(0, 0, 380, 76);
+    scopeCtx.fillRect(0, 0, SCOPE_W, SCOPE_H);
     scopeCtx.strokeStyle = strength > 0.8 ? "#4ade80" : "#f4b259";
     scopeCtx.lineWidth = 2;
     scopeCtx.beginPath();
-    for (let x = 0; x < 380; x += 3) {
+    for (let x = 0; x < SCOPE_W; x += 3) {
       const clean = Math.sin(x * 0.06 + t * 0.008) * 18 * strength;
       const noise = (Math.random() - 0.5) * 28 * (1 - strength * 0.85);
       const y = 38 + clean + noise;
@@ -318,28 +366,40 @@
   }
 
   function animate(t) {
-    const strength = updateSignal();
     drawSkyline(t);
-    drawScope(t, strength);
+    drawScope(t, currentStrength);
     requestAnimationFrame(animate);
   }
 
-  freqSlider.addEventListener("input", () => {
-    currentFreq = Number(freqSlider.value);
+  function setFreq(val) {
+    currentFreq = Math.max(88.0, Math.min(108.0, +Number(val).toFixed(1)));
+    freqSlider.value = currentFreq.toFixed(1);
     freqVal.textContent = currentFreq.toFixed(1);
     updateSignal();
-  });
+    saveState();
+  }
+
+  freqSlider.addEventListener("input", () => setFreq(freqSlider.value));
 
   window.addEventListener("wheel", (e) => {
     if (logModal.classList.contains("hidden")) {
-      currentFreq = Math.max(88.0, Math.min(108.0, +(currentFreq + (e.deltaY > 0 ? 0.1 : -0.1)).toFixed(1)));
-      freqSlider.value = currentFreq.toFixed(1);
-      freqVal.textContent = currentFreq.toFixed(1);
+      setFreq(currentFreq + (e.deltaY > 0 ? 0.1 : -0.1));
     }
   }, { passive: true });
 
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !logModal.classList.contains("hidden")) {
+      logModal.classList.add("hidden");
+      return;
+    }
+    if (e.target === freqSlider) return;
+    if (e.key === "ArrowLeft") setFreq(currentFreq - 0.1);
+    else if (e.key === "ArrowRight") setFreq(currentFreq + 0.1);
+  });
+
   btnAudio.addEventListener("click", () => {
     initAudio();
+    if (!audioCtx) return;
     if (audioCtx.state === "suspended") audioCtx.resume();
     audioOn = !audioOn;
     if (!audioOn) {
@@ -350,6 +410,7 @@
       Object.values(trackNodes).forEach((n) => {
         if (n.active) n.gain.setTargetAtTime(n.target, audioCtx.currentTime, 0.1);
       });
+      updateSignal();
       btnAudio.textContent = "🔊 电台已开声";
     }
   });
@@ -357,10 +418,12 @@
   document.querySelectorAll(".track-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       initAudio();
+      if (!audioCtx) return;
       if (audioCtx.state === "suspended") audioCtx.resume();
       if (!audioOn) {
         audioOn = true;
         btnAudio.textContent = "🔊 电台已开声";
+        updateSignal();
       }
       const key = btn.dataset.track;
       const node = trackNodes[key];
@@ -371,12 +434,31 @@
   });
 
   btnLog.addEventListener("click", () => {
-    logList.innerHTML = logs.length === 0
-      ? '<p style="color:#9aa3b8;font-size:13px;">今晚还没有接通并回应任何来电。试着在 91.4 / 94.8 / 98.2 / 101.6 / 104.5 / 107.1 MHz 附近慢慢寻找信号吧。</p>'
-      : logs.map((l) => `<div class="log-item"><strong>${l.name} (${l.freq} MHz)</strong><br/>你的寄语：${l.reply}<br/><em>${l.thanks}</em></div>`).join("");
+    logList.innerHTML = "";
+    if (logs.length === 0) {
+      const p = document.createElement("p");
+      p.style.cssText = "color:#9aa3b8;font-size:13px;";
+      p.textContent = "今晚还没有接通并回应任何来电。试着在 91.4 / 94.8 / 98.2 / 101.6 / 104.5 / 107.1 MHz 附近慢慢寻找信号吧（也可用键盘 ← / → 微调）。";
+      logList.appendChild(p);
+    } else {
+      logs.forEach((l) => {
+        const div = document.createElement("div");
+        div.className = "log-item";
+        div.innerHTML = `<strong></strong><br/><span></span><br/><em></em>`;
+        div.querySelector("strong").textContent = `${l.name} (${Number(l.freq).toFixed(1)} MHz)`;
+        div.querySelector("span").textContent = `你的寄语：${l.reply}`;
+        div.querySelector("em").textContent = l.thanks;
+        logList.appendChild(div);
+      });
+    }
     logModal.classList.remove("hidden");
   });
   btnCloseLog.addEventListener("click", () => logModal.classList.add("hidden"));
+  logModal.addEventListener("click", (e) => {
+    if (e.target === logModal) logModal.classList.add("hidden");
+  });
 
+  loadState();
+  updateSignal();
   requestAnimationFrame(animate);
 })();
