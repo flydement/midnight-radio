@@ -1,0 +1,236 @@
+:root {
+  --bg: #0b1020;
+  --wood: #231a15;
+  --panel: #171d2e;
+  --border: #382e26;
+  --amber: #f4b259;
+  --amber-soft: #fde2b5;
+  --green: #4ade80;
+  --text: #eef1f7;
+  --muted: #9aa3b8;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  background: radial-gradient(circle at 50% 0%, #19223e 0%, var(--bg) 70%);
+  color: var(--text);
+  min-height: 100vh;
+  display: flex;
+  justify-content: center;
+  padding: 18px;
+}
+
+.room {
+  width: 100%;
+  max-width: 940px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.window-skyline {
+  position: relative;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1.5px solid #2b3552;
+  background: #0c1326;
+}
+#skyCanvas { display: block; width: 100%; height: auto; }
+.sky-info {
+  position: absolute;
+  top: 12px;
+  right: 16px;
+  display: flex;
+  gap: 14px;
+  font-size: 13px;
+  background: rgba(11, 16, 32, 0.72);
+  padding: 6px 12px;
+  border-radius: 99px;
+  border: 1px solid rgba(244, 178, 89, 0.3);
+}
+.sky-info strong { color: var(--amber); }
+
+.console {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: 14px;
+}
+
+.radio-deck, .caller-card {
+  background: linear-gradient(180deg, #211b17 0%, #171311 100%);
+  border: 1.5px solid var(--border);
+  border-radius: 16px;
+  padding: 16px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+}
+
+.deck-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.deck-top h1 { font-size: 19px; color: var(--amber); }
+.deck-top .sub { font-size: 12px; color: var(--muted); margin-top: 3px; }
+.deck-btns { display: flex; gap: 6px; }
+
+.btn {
+  background: #2c241f;
+  color: var(--text);
+  border: 1px solid #4c3d32;
+  border-radius: 8px;
+  padding: 7px 11px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.btn:hover { border-color: var(--amber); }
+.btn.primary { background: var(--amber); color: #201408; font-weight: 800; border-color: transparent; }
+
+.tuner-display {
+  display: grid;
+  grid-template-columns: 112px 1fr 90px;
+  gap: 10px;
+  align-items: center;
+  background: #0c1014;
+  border: 1.5px solid #3c3228;
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+
+.freq-readout { font-variant-numeric: tabular-nums; }
+.freq-readout span { font-size: 28px; font-weight: 900; color: var(--amber); text-shadow: 0 0 12px rgba(244,178,89,0.5); }
+.freq-readout small { font-size: 11px; color: var(--muted); margin-left: 3px; }
+
+#scopeCanvas { width: 100%; height: 64px; background: #07120e; border-radius: 6px; border: 1px solid #163628; }
+
+.signal-meter { font-size: 11px; color: var(--muted); display: flex; flex-direction: column; gap: 5px; }
+.sig-bar { height: 8px; background: #1d2228; border-radius: 99px; overflow: hidden; }
+#sigFill { height: 100%; width: 10%; background: var(--green); transition: width 0.08s; }
+
+.tuner-slider-wrap { margin-bottom: 14px; }
+#freqSlider {
+  width: 100%;
+  accent-color: var(--amber);
+  cursor: pointer;
+}
+.freq-marks {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 4px;
+}
+.hint-freqs { font-size: 12px; color: var(--amber-soft); margin-top: 8px; opacity: 0.85; }
+
+.mixer h3 { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+.tracks { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.track-btn {
+  background: #241e1a;
+  color: var(--text);
+  border: 1px solid #44372d;
+  border-radius: 9px;
+  padding: 9px;
+  font-size: 13px;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+.track-btn.active {
+  background: rgba(244, 178, 89, 0.18);
+  border-color: var(--amber);
+  color: var(--amber-soft);
+}
+
+.caller-card { display: flex; flex-direction: column; justify-content: center; }
+.caller-empty { text-align: center; padding: 26px 12px; line-height: 1.8; }
+.caller-empty .muted { font-size: 13px; color: var(--muted); margin-top: 6px; }
+
+.caller-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.live-dot {
+  font-size: 10px;
+  font-weight: 800;
+  background: #dc2626;
+  color: #fff;
+  padding: 2px 7px;
+  border-radius: 4px;
+}
+.caller-head h2 { font-size: 17px; color: var(--amber-soft); flex: 1; }
+.caller-freq { font-size: 12px; color: var(--green); }
+
+.caller-story {
+  font-size: 14px;
+  line-height: 1.75;
+  color: #e4e8f0;
+  background: rgba(255, 255, 255, 0.04);
+  border-left: 3px solid var(--amber);
+  padding: 12px;
+  border-radius: 0 8px 8px 0;
+  margin-bottom: 14px;
+}
+
+.reply-label { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+.reply-options { display: flex; flex-direction: column; gap: 8px; }
+.reply-btn {
+  text-align: left;
+  background: #26201c;
+  color: var(--text);
+  border: 1px solid #46382d;
+  border-radius: 9px;
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 1.45;
+  cursor: pointer;
+}
+.reply-btn:hover { border-color: var(--amber); background: #312720; }
+
+.feedback {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: rgba(74, 222, 128, 0.12);
+  border: 1px solid rgba(74, 222, 128, 0.4);
+  font-size: 13px;
+  line-height: 1.6;
+  color: #d7fbe3;
+}
+
+.hidden { display: none !important; }
+
+.modal-bg {
+  position: fixed;
+  inset: 0;
+  background: rgba(8, 10, 18, 0.78);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 16px;
+  z-index: 20;
+}
+.modal-box {
+  background: #1b1714;
+  border: 1.5px solid var(--amber);
+  border-radius: 14px;
+  padding: 18px;
+  width: 100%;
+  max-width: 560px;
+  max-height: 78vh;
+  overflow-y: auto;
+}
+.modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.log-list { display: flex; flex-direction: column; gap: 10px; }
+.log-item {
+  background: #25201c;
+  border: 1px solid #3f332a;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.log-item strong { color: var(--amber); }
+
+@media (max-width: 820px) {
+  .console { grid-template-columns: 1fr; }
+}
