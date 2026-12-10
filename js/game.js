@@ -7,15 +7,21 @@
   const CALLERS = MR.CALLERS || [];
   const SECRETS = MR.SECRETS || [];
   const TRACKS = MR.TRACKS || [];
+  const RECORDS = MR.RECORDS || [];
   const PRESETS = MR.PRESETS || [];
 
+  const STORE_KEY_V3 = "midnight_radio_save_v3";
   const STORE_KEY_V2 = "midnight_radio_save_v2";
   const STORE_KEY_V1 = "midnight_radio_save_v1";
   const MIN_FREQ = 88.0;
   const MAX_FREQ = 108.0;
 
   // DOM refs
+  const roomRoot = document.getElementById("roomRoot");
+  const skylineWrap = document.getElementById("skylineWrap");
   const skyCanvas = document.getElementById("skyCanvas");
+  const skyTooltip = document.getElementById("skyTooltip");
+  const scopeWrap = document.getElementById("scopeWrap");
   const scopeCanvas = document.getElementById("scopeCanvas");
   const dawnStage = document.getElementById("dawnStage");
   const nightClock = document.getElementById("nightClock");
@@ -23,6 +29,9 @@
   const resCount = document.getElementById("resCount");
   const btnSleepTimer = document.getElementById("btnSleepTimer");
   const sleepLabel = document.getElementById("sleepLabel");
+  const btnFocusMode = document.getElementById("btnFocusMode");
+  const focusLabel = document.getElementById("focusLabel");
+  const tickerText = document.getElementById("tickerText");
 
   const btnScan = document.getElementById("btnScan");
   const btnEmptyScan = document.getElementById("btnEmptyScan");
@@ -44,6 +53,17 @@
   const tunerKnob = document.getElementById("tunerKnob");
   const radarHint = document.getElementById("radarHint");
 
+  // Turntable DOM
+  const vinylDisc = document.getElementById("vinylDisc");
+  const vinylLabel = document.getElementById("vinylLabel");
+  const tonearm = document.getElementById("tonearm");
+  const recordTitle = document.getElementById("recordTitle");
+  const recordDesc = document.getElementById("recordDesc");
+  const btnPrevRecord = document.getElementById("btnPrevRecord");
+  const btnPlayRecord = document.getElementById("btnPlayRecord");
+  const btnNextRecord = document.getElementById("btnNextRecord");
+  const recordVol = document.getElementById("recordVol");
+
   const presetBar = document.getElementById("presetBar");
   const tracksGrid = document.getElementById("tracksGrid");
 
@@ -63,6 +83,10 @@
   const replyBox = document.getElementById("replyBox");
   const replyOptions = document.getElementById("replyOptions");
   const callerFeedback = document.getElementById("callerFeedback");
+  const crossLinkBox = document.getElementById("crossLinkBox");
+  const stage2Box = document.getElementById("stage2Box");
+  const signOffOptions = document.getElementById("signOffOptions");
+  const signOffFeedback = document.getElementById("signOffFeedback");
   const resonanceFeedback = document.getElementById("resonanceFeedback");
   const nextActionRow = document.getElementById("nextActionRow");
   const btnNextCaller = document.getElementById("btnNextCaller");
@@ -72,8 +96,10 @@
   const btnCloseLog = document.getElementById("btnCloseLog");
   const tabBtns = Array.from(document.querySelectorAll(".tab-btn"));
   const tabRecords = document.getElementById("tabRecords");
+  const tabDirectory = document.getElementById("tabDirectory");
   const tabPostcard = document.getElementById("tabPostcard");
   const logList = document.getElementById("logList");
+  const qslGrid = document.getElementById("qslGrid");
   const postcardDesc = document.getElementById("postcardDesc");
   const postcardImg = document.getElementById("postcardImg");
   const btnDownloadPostcard = document.getElementById("btnDownloadPostcard");
@@ -83,27 +109,28 @@
   const btnCancelReset = document.getElementById("btnCancelReset");
   const toastEl = document.getElementById("toast");
 
-  // Core subsystems
   const audio = new MR.AudioEngine();
   const visuals = new MR.Visuals(skyCanvas, scopeCanvas);
 
   // State
   let currentFreq = 90.0;
   let currentStrength = 0.05;
-  let activeStation = null; // caller or secret
+  let activeStation = null;
   let activeIsSecret = false;
+  let pendingStage1 = {}; // callerId -> chosen stage1 reply object
   let comforted = new Set();
   let resonated = new Set();
   let discovered = new Set();
   let secretsFound = new Set();
   let logs = [];
+  let focusMode = false;
 
   let scanTimer = null;
   let typewriterTimer = null;
   let typewriterFullText = "";
   let toastTimer = null;
 
-  // Sleep timer state
+  // Sleep timer
   const SLEEP_STEPS = [0, 15, 30, 60];
   let sleepStepIdx = 0;
   let sleepEndAt = 0;
@@ -120,8 +147,23 @@
     }, ms || 2600);
   }
 
+  function updateTicker(customMsg) {
+    if (customMsg) {
+      tickerText.textContent = customMsg;
+      return;
+    }
+    const rec = audio.getCurrentRecord();
+    const recPart = audio.recordPlaying && rec ? ` · 正在播放 ${rec.title}` : "";
+    if (activeStation) {
+      tickerText.textContent = activeIsSecret
+        ? `已捕获隐藏频段 ${activeStation.freq.toFixed(1)} MHz · ${activeStation.name}${recPart}`
+        : `ON AIR · FM ${activeStation.freq.toFixed(1)} MHz · ${activeStation.location} · ${activeStation.name}${recPart}`;
+    } else {
+      tickerText.textContent = `点击夜空可许愿放流星 · 悬停或点击已发现的城市地标可快速调频${recPart}`;
+    }
+  }
+
   function getClockString() {
-    // 00:30 AM -> 05:30 AM across 8 callers
     const totalMinutes = 30 + Math.round((comforted.size / CALLERS.length) * 300);
     const hrs = Math.floor(totalMinutes / 60);
     const mins = totalMinutes % 60;
@@ -146,32 +188,44 @@
 
   function saveState() {
     try {
-      const payload = {
-        freq: currentFreq,
-        comforted: Array.from(comforted),
-        resonated: Array.from(resonated),
-        discovered: Array.from(discovered),
-        secretsFound: Array.from(secretsFound),
-        logs,
-        masterVolume: audio.masterVolume,
-        tracks: audio.getTrackState()
-      };
-      localStorage.setItem(STORE_KEY_V2, JSON.stringify(payload));
+      localStorage.setItem(
+        STORE_KEY_V3,
+        JSON.stringify({
+          freq: currentFreq,
+          comforted: Array.from(comforted),
+          resonated: Array.from(resonated),
+          discovered: Array.from(discovered),
+          secretsFound: Array.from(secretsFound),
+          logs,
+          masterVolume: audio.masterVolume,
+          tracks: audio.getTrackState(),
+          recordId: audio.recordId,
+          recordVolume: audio.recordVolume
+        })
+      );
     } catch (e) {}
   }
 
   function loadState() {
     try {
-      let raw = localStorage.getItem(STORE_KEY_V2);
+      const raw =
+        localStorage.getItem(STORE_KEY_V3) ||
+        localStorage.getItem(STORE_KEY_V2) ||
+        localStorage.getItem(STORE_KEY_V1);
       if (raw) {
         const p = JSON.parse(raw);
         if (p && typeof p === "object") {
           if (typeof p.freq === "number" && p.freq >= MIN_FREQ && p.freq <= MAX_FREQ) {
             currentFreq = +p.freq.toFixed(1);
           }
-          if (Array.isArray(p.comforted)) comforted = new Set(p.comforted);
+          if (Array.isArray(p.comforted)) {
+            comforted = new Set(p.comforted);
+            p.comforted.forEach((id) => discovered.add(id));
+          }
           if (Array.isArray(p.resonated)) resonated = new Set(p.resonated);
-          if (Array.isArray(p.discovered)) discovered = new Set(p.discovered);
+          if (Array.isArray(p.discovered)) {
+            p.discovered.forEach((id) => discovered.add(id));
+          }
           if (Array.isArray(p.secretsFound)) secretsFound = new Set(p.secretsFound);
           if (Array.isArray(p.logs)) logs = p.logs;
           if (typeof p.masterVolume === "number") {
@@ -184,21 +238,12 @@
               if (t) audio.setTrack(id, !!t.active, typeof t.volume === "number" ? t.volume : 0.6);
             });
           }
-        }
-      } else {
-        // Migrate gracefully from v1 save if present
-        const v1Raw = localStorage.getItem(STORE_KEY_V1);
-        if (v1Raw) {
-          const v1 = JSON.parse(v1Raw);
-          if (v1 && typeof v1 === "object") {
-            if (typeof v1.freq === "number" && v1.freq >= MIN_FREQ && v1.freq <= MAX_FREQ) {
-              currentFreq = +v1.freq.toFixed(1);
-            }
-            if (Array.isArray(v1.comforted)) {
-              comforted = new Set(v1.comforted);
-              v1.comforted.forEach((id) => discovered.add(id));
-            }
-            if (Array.isArray(v1.logs)) logs = v1.logs;
+          if (typeof p.recordId === "string") {
+            audio.setRecord(p.recordId, false);
+          }
+          if (typeof p.recordVolume === "number") {
+            audio.setRecordVolume(p.recordVolume);
+            recordVol.value = String(Math.round(p.recordVolume * 100));
           }
         }
       }
@@ -206,7 +251,45 @@
     updateHud();
   }
 
-  // ===== Build Mixer UI =====
+  // ===== Turntable UI =====
+  function syncTurntableUI() {
+    const rec = audio.getCurrentRecord();
+    if (!rec) return;
+    recordTitle.textContent = rec.title;
+    recordDesc.textContent = `${rec.artist} · ${rec.desc}`;
+    vinylLabel.style.background = rec.color;
+    const spinning = audio.enabled && audio.recordPlaying;
+    vinylDisc.classList.toggle("playing", spinning);
+    tonearm.classList.toggle("engaged", spinning);
+    btnPlayRecord.classList.toggle("active", spinning);
+    btnPlayRecord.textContent = spinning ? "⏸ 暂停" : "▶ 播放";
+    updateTicker();
+  }
+
+  function stepRecord(dir) {
+    if (!RECORDS.length) return;
+    const idx = RECORDS.findIndex((r) => r.id === audio.recordId);
+    const next = RECORDS[(idx + dir + RECORDS.length) % RECORDS.length];
+    ensureAudioEnabled();
+    audio.setRecord(next.id, true);
+    syncTurntableUI();
+    saveState();
+    showToast(`💿 切换黑胶唱片：${next.title}`);
+  }
+
+  btnPrevRecord.addEventListener("click", () => stepRecord(-1));
+  btnNextRecord.addEventListener("click", () => stepRecord(1));
+  btnPlayRecord.addEventListener("click", () => {
+    ensureAudioEnabled();
+    audio.setRecord(audio.recordId, !audio.recordPlaying);
+    syncTurntableUI();
+  });
+  recordVol.addEventListener("input", () => {
+    audio.setRecordVolume(Number(recordVol.value) / 100);
+    saveState();
+  });
+
+  // ===== Mixer UI =====
   function buildMixerUI() {
     presetBar.innerHTML = "";
     PRESETS.forEach((pr) => {
@@ -221,7 +304,9 @@
     clearBtn.textContent = "清空配乐";
     clearBtn.addEventListener("click", () => {
       TRACKS.forEach((t) => audio.setTrack(t.id, false));
+      audio.setRecord(audio.recordId, false);
       syncMixerUI();
+      syncTurntableUI();
       updateResonanceStatus();
       saveState();
     });
@@ -257,8 +342,7 @@
 
       volSlider.addEventListener("input", () => {
         ensureAudioEnabled();
-        const v = Number(volSlider.value) / 100;
-        audio.setTrack(t.id, true, v);
+        audio.setTrack(t.id, true, Number(volSlider.value) / 100);
         syncMixerUI();
         updateResonanceStatus();
         saveState();
@@ -284,7 +368,11 @@
         audio.setTrack(t.id, false);
       }
     });
+    if (preset.record) {
+      audio.setRecord(preset.record, true);
+    }
     syncMixerUI();
+    syncTurntableUI();
     updateResonanceStatus();
     saveState();
     showToast(`已切换氛围组合「${preset.name}」`);
@@ -313,11 +401,12 @@
       if (ok) {
         btnAudio.textContent = "🔊 已开声";
         audio.updateTunerSignal(currentStrength, getNearestStation().dist);
+        syncTurntableUI();
       }
     }
   }
 
-  // ===== Dial & Signal Logic =====
+  // ===== Dial & Signal =====
   function getAvailableStations() {
     const list = CALLERS.map((c) => ({ station: c, isSecret: false }));
     SECRETS.forEach((s) => {
@@ -346,8 +435,7 @@
 
   function renderDialPins() {
     dialPins.innerHTML = "";
-    const all = getAvailableStations();
-    all.forEach(({ station, isSecret }) => {
+    getAvailableStations().forEach(({ station, isSecret }) => {
       const isLit = !isSecret && comforted.has(station.id);
       const isFound = isSecret ? secretsFound.has(station.id) : discovered.has(station.id);
       if (!isLit && !isFound) return;
@@ -375,7 +463,7 @@
     }
     const unlit = CALLERS.filter((c) => !comforted.has(c.id));
     if (unlit.length === 0) {
-      radarHint.textContent = "✨ 今夜 8 扇城市灯火已全部点亮！试着探索 88.6 / 107.8 MHz 的隐藏电波";
+      radarHint.textContent = "✨ 今夜 10 扇城市灯火已全部点亮！试着探索 88.6 / 99.9 / 107.8 MHz 隐藏电波";
       return;
     }
     let nearestUnlit = unlit[0];
@@ -401,8 +489,7 @@
     const strength = Math.max(0.05, Math.min(1, 1 - nearest.dist / 1.45));
     currentStrength = strength;
 
-    const pct = Math.round(strength * 100);
-    sigPct.textContent = pct + "%";
+    sigPct.textContent = Math.round(strength * 100) + "%";
     const litLeds = Math.round(strength * sigLeds.length);
     sigLeds.forEach((led, idx) => {
       const on = idx < litLeds;
@@ -441,6 +528,7 @@
       lockBadge.className = "lock-badge";
     }
     updateRadarHint();
+    updateTicker();
   }
 
   function isCurrentCallerResonant() {
@@ -473,7 +561,7 @@
       } else {
         callerStory.textContent = typewriterFullText.slice(0, idx);
       }
-    }, 26);
+    }, 24);
   }
 
   storyBox.addEventListener("click", () => {
@@ -488,9 +576,13 @@
     callerEmpty.classList.add("hidden");
     callerLive.classList.remove("hidden");
     callerFeedback.classList.add("hidden");
+    crossLinkBox.classList.add("hidden");
+    stage2Box.classList.add("hidden");
+    signOffFeedback.classList.add("hidden");
     resonanceFeedback.classList.add("hidden");
     nextActionRow.classList.add("hidden");
     replyOptions.innerHTML = "";
+    signOffOptions.innerHTML = "";
 
     if (activeIsSecret) {
       const s = activeStation;
@@ -527,13 +619,30 @@
       callerScene.textContent = c.followUpPrompt;
       callerScene.classList.remove("hidden");
       const entry = logs.find((l) => l.id === c.id);
-      callerFeedback.textContent = (entry ? entry.thanks : c.replies[0].response) + "（已点亮一扇窗 ✨）";
+      callerFeedback.textContent = entry ? entry.thanks : c.replies[0].response;
       callerFeedback.classList.remove("hidden");
+      if (entry && entry.crossLink) {
+        crossLinkBox.textContent = entry.crossLink;
+        crossLinkBox.classList.remove("hidden");
+      }
+      if (entry && entry.signOffReply) {
+        signOffFeedback.textContent = entry.signOffReply + "（已点亮一扇窗 ✨）";
+        signOffFeedback.classList.remove("hidden");
+      }
       if (resonated.has(c.id)) {
         resonanceFeedback.textContent = c.resonanceBonus;
         resonanceFeedback.classList.remove("hidden");
       }
       showNextActions();
+      return;
+    }
+
+    // If Stage 1 was already chosen before tuning away, restore Stage 2
+    if (pendingStage1[c.id]) {
+      callerStory.textContent = `“${c.story}”`;
+      callerScene.textContent = c.followUpPrompt;
+      callerScene.classList.remove("hidden");
+      showStage2(c, pendingStage1[c.id]);
       return;
     }
 
@@ -545,19 +654,58 @@
       btn.className = "reply-btn";
       btn.innerHTML = `<span class="reply-tag">🎙️ ${rep.tag}</span><span></span>`;
       btn.querySelector("span:last-child").textContent = rep.text;
-      btn.addEventListener("click", () => handleReply(c, rep));
+      btn.addEventListener("click", () => handleStage1Reply(c, rep));
       replyOptions.appendChild(btn);
     });
   }
 
-  function handleReply(caller, rep) {
+  function handleStage1Reply(caller, rep) {
     ensureAudioEnabled();
     clearInterval(typewriterTimer);
     callerStory.textContent = `“${caller.story}”`;
     callerScene.classList.remove("hidden");
+    pendingStage1[caller.id] = rep;
+    audio.playSignalLock();
+    showStage2(caller, rep);
+  }
+
+  function showStage2(caller, rep) {
+    replyBox.classList.add("hidden");
+    callerFeedback.textContent = rep.response;
+    callerFeedback.classList.remove("hidden");
+
+    // Cross-caller city interconnection
+    if (caller.crossLink && comforted.has(caller.crossLink.requires)) {
+      crossLinkBox.textContent = caller.crossLink.text;
+      crossLinkBox.classList.remove("hidden");
+    } else {
+      crossLinkBox.classList.add("hidden");
+    }
+
+    // Render Stage 2 closing sign-off options
+    stage2Box.classList.remove("hidden");
+    signOffOptions.innerHTML = "";
+    const options = caller.signOffOptions || [
+      { text: "晚安，愿今晚的电波陪你安稳入眠。", reply: "“晚安主播，谢谢你！”" }
+    ];
+    options.forEach((opt) => {
+      const btn = document.createElement("button");
+      btn.className = "reply-btn";
+      btn.innerHTML = `<span class="reply-tag">🌙 晚安寄语</span><span></span>`;
+      btn.querySelector("span:last-child").textContent = opt.text;
+      btn.addEventListener("click", () => handleStage2SignOff(caller, rep, opt));
+      signOffOptions.appendChild(btn);
+    });
+  }
+
+  function handleStage2SignOff(caller, stage1Rep, signOffOpt) {
+    ensureAudioEnabled();
+    delete pendingStage1[caller.id];
 
     const wasAllLit = comforted.size === CALLERS.length;
     const isResonant = isCurrentCallerResonant();
+    const hasCrossLink = caller.crossLink && comforted.has(caller.crossLink.requires);
+    const activeRec = audio.recordPlaying ? audio.getCurrentRecord() : null;
 
     comforted.add(caller.id);
     if (isResonant) resonated.add(caller.id);
@@ -567,10 +715,13 @@
       id: caller.id,
       name: caller.name,
       freq: caller.freq,
-      reply: rep.text,
-      thanks: rep.response,
+      reply: stage1Rep.text,
+      thanks: stage1Rep.response,
+      signOffReply: signOffOpt.reply,
+      crossLink: hasCrossLink ? caller.crossLink.text : "",
       resonant: isResonant,
-      resonanceBonus: isResonant ? caller.resonanceBonus : ""
+      resonanceBonus: isResonant ? caller.resonanceBonus : "",
+      dedicatedRecord: activeRec ? activeRec.title : ""
     });
 
     updateHud();
@@ -586,17 +737,21 @@
     } else {
       audio.playWindowLit(isResonant);
       if (comforted.size === 4 && !secretsFound.has("secret_letter")) {
-        showToast("📡 107.8 MHz 附近似乎浮现了一段神秘回信…", 3800);
+        showToast("📡 107.8 MHz 附近浮现了一封神秘回信…", 3800);
+      } else if (comforted.size === 6 && !secretsFound.has("secret_piano")) {
+        showToast("🎹 99.9 MHz 附近隐约传来老礼堂的钢琴夜曲…", 3800);
       }
     }
 
-    replyBox.classList.add("hidden");
-    callerFeedback.textContent =
-      rep.response +
+    stage2Box.classList.add("hidden");
+    const songNote = activeRec ? `\n🎵 你随电波送出了黑胶唱片 ${activeRec.title}` : "";
+    signOffFeedback.textContent =
+      signOffOpt.reply +
+      songNote +
       (nowAllLit
         ? "\n\n🌅 东方的天际线亮了起来，今夜所有失眠的灵魂都安然入睡。谢谢你的温暖陪伴！"
         : "");
-    callerFeedback.classList.remove("hidden");
+    signOffFeedback.classList.remove("hidden");
 
     if (isResonant) {
       resonanceFeedback.textContent = caller.resonanceBonus;
@@ -607,10 +762,78 @@
 
   function showNextActions() {
     nextActionRow.classList.remove("hidden");
-    const hasMore = comforted.size < CALLERS.length;
-    btnNextCaller.classList.toggle("hidden", !hasMore);
+    btnNextCaller.classList.toggle("hidden", comforted.size >= CALLERS.length);
     btnOpenPostcard.classList.toggle("hidden", comforted.size < 1);
   }
+
+  // ===== Skyline Canvas Interaction =====
+  skyCanvas.addEventListener("mousemove", (e) => {
+    const pt = visuals.clientToSkyCoords(e.clientX, e.clientY);
+    const lm = visuals.hitTestLandmark(pt.x, pt.y);
+    visuals.hoveredLandmark = lm;
+    if (!lm) {
+      skyTooltip.classList.add("hidden");
+      return;
+    }
+    const caller = CALLERS.find((c) => c.landmark === lm);
+    if (!caller) return;
+    const isLit = comforted.has(caller.id);
+    const isFound = discovered.has(caller.id);
+    skyTooltip.textContent = isLit
+      ? `✨ ${caller.freq.toFixed(1)} MHz · ${caller.location}（已点亮，点击直达）`
+      : isFound
+      ? `📡 ${caller.freq.toFixed(1)} MHz · ${caller.location}（点击调频）`
+      : `🔍 ${caller.location} · 未知微弱信号`;
+    const rect = skylineWrap.getBoundingClientRect();
+    skyTooltip.style.left = `${e.clientX - rect.left}px`;
+    skyTooltip.style.top = `${Math.max(36, e.clientY - rect.top)}px`;
+    skyTooltip.classList.remove("hidden");
+  });
+
+  skyCanvas.addEventListener("mouseleave", () => {
+    visuals.hoveredLandmark = null;
+    skyTooltip.classList.add("hidden");
+  });
+
+  skyCanvas.addEventListener("click", (e) => {
+    const pt = visuals.clientToSkyCoords(e.clientX, e.clientY);
+    const lm = visuals.hitTestLandmark(pt.x, pt.y);
+    if (lm) {
+      const caller = CALLERS.find((c) => c.landmark === lm);
+      if (caller && (discovered.has(caller.id) || comforted.has(caller.id))) {
+        if (focusMode) toggleFocusMode();
+        stopScan();
+        setFreq(caller.freq);
+        showToast(`📡 已调频至 ${caller.freq.toFixed(1)} MHz · ${caller.location}`);
+        return;
+      }
+      if (caller) {
+        showToast(`🔍 ${caller.location} 的电波尚未锁定，试着旋转旋钮或点击「搜台」`);
+        return;
+      }
+    }
+    // Click on sky -> launch shooting star!
+    visuals.launchShootingStar(pt.x, pt.y);
+    audio.playShootingStarChime();
+  });
+
+  // ===== CRT Scope Mode Toggle =====
+  function cycleScopeMode() {
+    const mode = visuals.cycleScopeMode();
+    const names = { wave: "经典示波波形", spectrum: "28段实时频谱", lissajous: "双轨星尘波形" };
+    showToast(`📟 示波器已切换为「${names[mode]}」`);
+  }
+  scopeWrap.addEventListener("click", cycleScopeMode);
+
+  // ===== Focus / Sleep Mode =====
+  function toggleFocusMode() {
+    focusMode = !focusMode;
+    roomRoot.classList.toggle("focus-mode", focusMode);
+    btnFocusMode.classList.toggle("active", focusMode);
+    focusLabel.textContent = focusMode ? "退出沉浸" : "沉浸";
+    showToast(focusMode ? "🌌 已进入沉浸陪伴模式（按 M 或点击退出）" : "📻 已返回电台主控台");
+  }
+  btnFocusMode.addEventListener("click", toggleFocusMode);
 
   // ===== Frequency Control =====
   function setFreq(val, options) {
@@ -628,14 +851,11 @@
     tunerKnob.style.transform = `rotate(${angle}deg)`;
     tunerKnob.setAttribute("aria-valuenow", currentFreq.toFixed(1));
 
-    if (changed && !opts.silent) {
-      audio.playTuneTick();
-    }
+    if (changed && !opts.silent) audio.playTuneTick();
     updateSignal(!opts.silent);
     if (changed && !opts.skipSave) saveState();
   }
 
-  // Auto-Scan to next unlit caller
   function stopScan() {
     if (scanTimer) {
       clearInterval(scanTimer);
@@ -650,17 +870,16 @@
       stopScan();
       return;
     }
+    if (focusMode) toggleFocusMode();
     ensureAudioEnabled();
     const unlit = CALLERS.filter((c) => !comforted.has(c.id));
     let targets = unlit;
     if (targets.length === 0) {
-      // If all main callers lit, scan to unfound secret or next caller
       const unfoundSecrets = SECRETS.filter(
         (s) => comforted.size >= s.unlockAt && !secretsFound.has(s.id)
       );
       targets = unfoundSecrets.length > 0 ? unfoundSecrets : CALLERS;
     }
-    // Pick nearest target above currentFreq, or wrap to lowest
     const sorted = [...targets].sort((a, b) => a.freq - b.freq);
     const target = sorted.find((t) => t.freq > currentFreq + 0.3) || sorted[0];
     if (!target) return;
@@ -675,9 +894,8 @@
         stopScan();
         return;
       }
-      const step = diff > 0 ? 0.1 : -0.1;
-      setFreq(currentFreq + step, { skipSave: true });
-    }, 28);
+      setFreq(currentFreq + (diff > 0 ? 0.1 : -0.1), { skipSave: true });
+    }, 26);
   }
 
   // ===== Sleep Timer =====
@@ -709,14 +927,14 @@
     updateSleepDisplay();
     showToast(`🌙 睡眠定时已设为 ${mins} 分钟，结束前将轻柔淡出`);
     sleepInterval = setInterval(() => {
-      const left = sleepEndAt - Date.now();
-      if (left <= 0) {
+      if (sleepEndAt - Date.now() <= 0) {
         clearInterval(sleepInterval);
         sleepEndAt = 0;
         sleepStepIdx = 0;
         updateSleepDisplay();
         audio.fadeOutAndStop(8);
         btnAudio.textContent = "开启声音";
+        syncTurntableUI();
         showToast("🌙 晚安，电台已轻柔淡出");
       } else {
         updateSleepDisplay();
@@ -724,7 +942,7 @@
     }, 1000);
   });
 
-  // ===== Event Bindings =====
+  // ===== Input Event Bindings =====
   freqSlider.addEventListener("input", () => {
     stopScan();
     setFreq(freqSlider.value);
@@ -738,7 +956,6 @@
     setFreq(currentFreq + 0.1);
   });
 
-  // Click / drag on glass dial scale
   function freqFromDialEvent(e) {
     const rect = dialScale.getBoundingClientRect();
     const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
@@ -763,7 +980,6 @@
     }
   });
 
-  // Tactile rotary knob drag
   let knobDragging = false;
   let knobStartX = 0;
   let knobStartY = 0;
@@ -778,7 +994,7 @@
   });
   tunerKnob.addEventListener("pointermove", (e) => {
     if (!knobDragging) return;
-    const delta = (e.clientX - knobStartX) - (e.clientY - knobStartY);
+    const delta = e.clientX - knobStartX - (e.clientY - knobStartY);
     setFreq(knobStartFreq + delta * 0.035, { skipSave: true });
   });
   tunerKnob.addEventListener("pointerup", () => {
@@ -788,18 +1004,16 @@
     }
   });
 
-  // Wheel tuning
   global.addEventListener(
     "wheel",
     (e) => {
-      if (!logModal.classList.contains("hidden")) return;
+      if (!logModal.classList.contains("hidden") || focusMode) return;
       stopScan();
       setFreq(currentFreq + (e.deltaY > 0 ? 0.1 : -0.1));
     },
     { passive: true }
   );
 
-  // Keyboard shortcuts
   global.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && !logModal.classList.contains("hidden")) {
       logModal.classList.add("hidden");
@@ -809,11 +1023,11 @@
     if (e.target.tagName === "INPUT" && e.target !== freqSlider) return;
 
     const step = e.shiftKey ? 0.5 : 0.1;
-    if (e.key === "ArrowLeft" && e.target !== freqSlider) {
+    if (e.key === "ArrowLeft" && e.target !== freqSlider && !focusMode) {
       e.preventDefault();
       stopScan();
       setFreq(currentFreq - step);
-    } else if (e.key === "ArrowRight" && e.target !== freqSlider) {
+    } else if (e.key === "ArrowRight" && e.target !== freqSlider && !focusMode) {
       e.preventDefault();
       stopScan();
       setFreq(currentFreq + step);
@@ -821,6 +1035,14 @@
       startScan();
     } else if (e.key === "l" || e.key === "L") {
       openModal("records");
+    } else if (e.key === "v" || e.key === "V") {
+      cycleScopeMode();
+    } else if (e.key === "m" || e.key === "M") {
+      toggleFocusMode();
+    } else if (e.key === "p" || e.key === "P") {
+      ensureAudioEnabled();
+      audio.setRecord(audio.recordId, !audio.recordPlaying);
+      syncTurntableUI();
     } else if (e.code === "Space" && e.target.tagName !== "BUTTON") {
       e.preventDefault();
       toggleAudio();
@@ -828,12 +1050,12 @@
   });
 
   function toggleAudio() {
-    const next = !audio.enabled;
-    const ok = audio.setEnabled(next);
+    const ok = audio.setEnabled(!audio.enabled);
     btnAudio.textContent = ok ? "🔊 已开声" : "开启声音";
     if (ok) {
       audio.updateTunerSignal(currentStrength, getNearestStation().dist);
     }
+    syncTurntableUI();
   }
 
   btnAudio.addEventListener("click", toggleAudio);
@@ -847,7 +1069,7 @@
   btnNextCaller.addEventListener("click", startScan);
   btnOpenPostcard.addEventListener("click", () => openModal("postcard"));
 
-  // ===== Log & Postcard Modal =====
+  // ===== Log, QSL Directory & Postcard Modal =====
   function renderLogList() {
     logList.innerHTML = "";
     if (logs.length === 0 && secretsFound.size === 0) {
@@ -875,11 +1097,12 @@
       fBtn.textContent = `${Number(l.freq).toFixed(1)} MHz →`;
       fBtn.addEventListener("click", () => {
         logModal.classList.add("hidden");
+        if (focusMode) toggleFocusMode();
         stopScan();
         setFreq(l.freq);
       });
       div.querySelector(".log-reply").textContent = `你的寄语：${l.reply}`;
-      div.querySelector(".log-thanks").textContent = l.thanks;
+      div.querySelector(".log-thanks").textContent = l.signOffReply || l.thanks;
       if (l.resonant && l.resonanceBonus) {
         const res = document.createElement("div");
         res.className = "log-res";
@@ -906,6 +1129,7 @@
       fBtn.textContent = `${sec.freq.toFixed(1)} MHz →`;
       fBtn.addEventListener("click", () => {
         logModal.classList.add("hidden");
+        if (focusMode) toggleFocusMode();
         stopScan();
         setFreq(sec.freq);
       });
@@ -914,9 +1138,62 @@
     });
   }
 
+  function renderQslDirectory() {
+    qslGrid.innerHTML = "";
+    CALLERS.forEach((c) => {
+      const isLit = comforted.has(c.id);
+      const isFound = discovered.has(c.id);
+      const isRes = resonated.has(c.id);
+      const card = document.createElement("div");
+      card.className = "qsl-card" + (isLit ? " lit clickable" : isFound ? " clickable" : "");
+      card.innerHTML = `
+        <div class="qsl-head">
+          <span class="qsl-freq">${isFound || isLit ? c.freq.toFixed(1) + " MHz" : "??? MHz"}</span>
+          <span class="qsl-status">${isLit ? (isRes ? "✨ 共鸣点亮" : "已点亮") : isFound ? "已发现" : "未搜寻"}</span>
+        </div>
+        <div class="qsl-name">${isFound || isLit ? c.name : "未知失眠者"}</div>
+        <div class="qsl-meta">${isFound || isLit ? `${c.location} · 偏爱 ${c.preferredHint}` : `坐标提示：${c.location}`}</div>
+      `;
+      if (isFound || isLit) {
+        card.addEventListener("click", () => {
+          logModal.classList.add("hidden");
+          if (focusMode) toggleFocusMode();
+          stopScan();
+          setFreq(c.freq);
+        });
+      }
+      qslGrid.appendChild(card);
+    });
+
+    SECRETS.forEach((s) => {
+      const isFound = secretsFound.has(s.id);
+      const unlocked = comforted.size >= s.unlockAt || isFound;
+      const card = document.createElement("div");
+      card.className = "qsl-card" + (isFound ? " secret clickable" : "");
+      card.innerHTML = `
+        <div class="qsl-head">
+          <span class="qsl-freq">${isFound ? s.freq.toFixed(1) + " MHz" : "隐藏频段"}</span>
+          <span class="qsl-status">${isFound ? "📡 已收录" : unlocked ? "可探索" : `点亮 ${s.unlockAt} 扇窗解锁`}</span>
+        </div>
+        <div class="qsl-name">${isFound ? s.name : "神秘深夜电波"}</div>
+        <div class="qsl-meta">${isFound ? s.badge : "在波段边缘慢慢寻找微弱载波"}</div>
+      `;
+      if (isFound) {
+        card.addEventListener("click", () => {
+          logModal.classList.add("hidden");
+          if (focusMode) toggleFocusMode();
+          stopScan();
+          setFreq(s.freq);
+        });
+      }
+      qslGrid.appendChild(card);
+    });
+  }
+
   function refreshPostcardPreview() {
     const now = new Date();
     const dateStr = `${now.getFullYear()}.${String(now.getMonth() + 1).padStart(2, "0")}.${String(now.getDate()).padStart(2, "0")}`;
+    const rec = audio.getCurrentRecord();
     const dataUrl = visuals.generatePostcardDataUrl({
       dateStr,
       clockStr: getClockString(),
@@ -924,19 +1201,22 @@
       totalCount: CALLERS.length,
       resonanceCount: resonated.size,
       secretsCount: secretsFound.size,
-      totalSecrets: SECRETS.length
+      totalSecrets: SECRETS.length,
+      recordTitle: rec ? rec.title : "《雨夜蓝调》"
     });
     postcardImg.src = dataUrl;
     postcardDesc.textContent =
       comforted.size === CALLERS.length
-        ? "🌅 恭喜你陪伴整座城市走过黑夜！以下是为你定制的破晓纪念明信片："
+        ? "🌅 恭喜你陪伴整座城市走过黑夜！以下是为你定制的 QSL 破晓纪念明信片："
         : `目前已点亮 ${comforted.size} / ${CALLERS.length} 扇窗，随时可以保存当前进度的夜景明信片：`;
   }
 
   function switchModalTab(tabName) {
     tabBtns.forEach((b) => b.classList.toggle("active", b.dataset.tab === tabName));
     tabRecords.classList.toggle("hidden", tabName !== "records");
+    tabDirectory.classList.toggle("hidden", tabName !== "directory");
     tabPostcard.classList.toggle("hidden", tabName !== "postcard");
+    if (tabName === "directory") renderQslDirectory();
     if (tabName === "postcard") {
       resetConfirmBox.classList.add("hidden");
       refreshPostcardPreview();
@@ -960,22 +1240,19 @@
     refreshPostcardPreview();
     const a = document.createElement("a");
     a.href = postcardImg.src;
-    a.download = `midnight-radio-postcard-${Date.now()}.png`;
+    a.download = `midnight-radio-qsl-${Date.now()}.png`;
     a.click();
     showToast("🌅 破晓纪念明信片已开始下载");
   });
 
-  btnResetNight.addEventListener("click", () => {
-    resetConfirmBox.classList.remove("hidden");
-  });
-  btnCancelReset.addEventListener("click", () => {
-    resetConfirmBox.classList.add("hidden");
-  });
+  btnResetNight.addEventListener("click", () => resetConfirmBox.classList.remove("hidden"));
+  btnCancelReset.addEventListener("click", () => resetConfirmBox.classList.add("hidden"));
   btnConfirmReset.addEventListener("click", () => {
     comforted.clear();
     resonated.clear();
     discovered.clear();
     secretsFound.clear();
+    pendingStage1 = {};
     logs = [];
     activeStation = null;
     activeIsSecret = false;
@@ -988,26 +1265,33 @@
     showToast("🌙 已重置今夜电台，时间回到 00:30 AM");
   });
 
-  // ===== Main Animation Loop =====
+  // ===== Main Animation Loop (visibility-safe) =====
   let lastT = performance.now();
   function animate(t) {
-    const dt = Math.min(0.05, (t - lastT) / 1000);
+    const dt = document.hidden ? 0 : Math.min(0.05, Math.max(0, (t - lastT) / 1000));
     lastT = t;
 
-    const litLandmarks = new Set();
-    CALLERS.forEach((c) => {
-      if (comforted.has(c.id)) litLandmarks.add(c.landmark);
-    });
+    if (!document.hidden) {
+      const litLandmarks = new Set();
+      CALLERS.forEach((c) => {
+        if (comforted.has(c.id)) litLandmarks.add(c.landmark);
+      });
 
-    visuals.drawSkyline(t, dt, {
-      comforted,
-      litLandmarks,
-      activeLandmark: activeStation && !activeIsSecret ? activeStation.landmark : null,
-      tracks: audio.trackState
-    });
+      visuals.drawSkyline(t, dt, {
+        comforted,
+        litLandmarks,
+        activeLandmark: activeStation && !activeIsSecret ? activeStation.landmark : null,
+        tracks: audio.trackState
+      });
 
-    const wf = audio.getWaveformData();
-    visuals.drawScope(t, currentStrength, wf, activeStation !== null);
+      visuals.drawScope(
+        t,
+        currentStrength,
+        audio.getWaveformData(),
+        audio.getFrequencyData(),
+        activeStation !== null
+      );
+    }
     requestAnimationFrame(animate);
   }
 
@@ -1017,6 +1301,7 @@
   buildMixerUI();
   loadState();
   syncMixerUI();
+  syncTurntableUI();
   renderDialPins();
   setFreq(currentFreq, { silent: true, skipSave: true });
   requestAnimationFrame(animate);

@@ -46,10 +46,10 @@
   }
 
   const CHORD_PROGRESSION = [
-    [220.0, 277.18, 329.63, 415.30, 493.88], // Amaj9
-    [185.0, 220.00, 277.18, 329.63, 415.30], // F#m9
-    [146.83, 220.00, 277.18, 329.63, 369.99], // Dmaj9
-    [164.81, 207.65, 246.94, 329.63, 369.99]  // E6/9
+    [220.0, 277.18, 329.63, 415.30, 493.88],
+    [185.0, 220.00, 277.18, 329.63, 415.30],
+    [146.83, 220.00, 277.18, 329.63, 369.99],
+    [164.81, 207.65, 246.94, 329.63, 369.99]
   ];
 
   class RadioAudioEngine {
@@ -60,7 +60,8 @@
       this.masterGain = null;
       this.compressor = null;
       this.analyser = null;
-      this.analyserData = null;
+      this.waveformData = null;
+      this.freqData = null;
 
       this.staticGain = null;
       this.staticFilter = null;
@@ -72,6 +73,14 @@
       (MR.TRACKS || []).forEach((t) => {
         this.trackState[t.id] = { active: false, volume: t.defaultVol };
       });
+
+      // Vinyl record deck state
+      this.recordId = (MR.RECORDS && MR.RECORDS[0] && MR.RECORDS[0].id) || "lofi-rain";
+      this.recordPlaying = false;
+      this.recordVolume = 0.55;
+      this.recordStep = 0;
+      this.recordTimer = null;
+      this.recordBus = null;
 
       this.chordIndex = 0;
       this.chordOscs = [];
@@ -100,18 +109,29 @@
 
       this.analyser = ctx.createAnalyser();
       this.analyser.fftSize = 256;
-      this.analyser.smoothingTimeConstant = 0.82;
-      this.analyserData = new Uint8Array(this.analyser.fftSize);
+      this.analyser.smoothingTimeConstant = 0.8;
+      this.waveformData = new Uint8Array(this.analyser.fftSize);
+      this.freqData = new Uint8Array(this.analyser.frequencyBinCount);
 
       this.compressor.connect(this.masterGain);
       this.masterGain.connect(this.analyser);
       this.analyser.connect(ctx.destination);
 
+      // Record deck warm lowpass bus
+      const recordFilter = ctx.createBiquadFilter();
+      recordFilter.type = "lowpass";
+      recordFilter.frequency.value = 2100;
+      this.recordBus = ctx.createGain();
+      this.recordBus.gain.value = this.recordVolume * 0.55;
+      recordFilter.connect(this.recordBus);
+      this.recordBus.connect(this.compressor);
+      this.recordInput = recordFilter;
+
       const pinkBuf = createPinkNoiseBuffer(ctx, 4);
       const brownBuf = createBrownNoiseBuffer(ctx, 4);
       const whiteBuf = createWhiteNoiseBuffer(ctx, 3);
 
-      // 1. Radio static + heterodyne carrier
+      // Radio static + heterodyne carrier
       const staticSrc = ctx.createBufferSource();
       staticSrc.buffer = whiteBuf;
       staticSrc.loop = true;
@@ -135,7 +155,7 @@
       this.carrierGain.connect(this.compressor);
       this.carrierOsc.start();
 
-      // 2. Rain track (layered pink noise + subtle high patter)
+      // 1. Rain
       const rainSrc = ctx.createBufferSource();
       rainSrc.buffer = pinkBuf;
       rainSrc.loop = true;
@@ -154,7 +174,7 @@
       rainSrc.start();
       this.tracks.rain = { gain: rainGain, maxGain: 0.24 };
 
-      // 3. Fireplace track (brown rumble + procedural crackles)
+      // 2. Fire
       const fireSrc = ctx.createBufferSource();
       fireSrc.buffer = brownBuf;
       fireSrc.loop = true;
@@ -170,7 +190,7 @@
       fireSrc.start();
       this.tracks.fire = { gain: fireGain, maxGain: 0.28 };
 
-      // 4. Ocean wave track (LFO modulated surf)
+      // 3. Wave
       const waveSrc = ctx.createBufferSource();
       waveSrc.buffer = brownBuf;
       waveSrc.loop = true;
@@ -192,7 +212,6 @@
       waveLfo.connect(waveFilterLfoAmp);
       waveFilterLfoAmp.connect(waveLp.frequency);
       waveLfo.start();
-
       const waveGain = ctx.createGain();
       waveGain.gain.value = 0;
       waveSrc.connect(waveLp);
@@ -202,12 +221,10 @@
       waveSrc.start();
       this.tracks.wave = { gain: waveGain, maxGain: 0.34 };
 
-      // 5. Warm Lo-Fi Electric Piano Chord Pad
+      // 4. Warm Chord Pad
       const chordLp = ctx.createBiquadFilter();
       chordLp.type = "lowpass";
       chordLp.frequency.value = 680;
-      chordLp.Q.value = 0.6;
-
       const chordTrem = ctx.createGain();
       chordTrem.gain.value = 0.85;
       const tremLfo = ctx.createOscillator();
@@ -217,12 +234,10 @@
       tremLfo.connect(tremAmp);
       tremAmp.connect(chordTrem.gain);
       tremLfo.start();
-
       const chordGain = ctx.createGain();
       chordGain.gain.value = 0;
 
-      const initialChord = CHORD_PROGRESSION[0];
-      this.chordOscs = initialChord.map((hz, idx) => {
+      this.chordOscs = CHORD_PROGRESSION[0].map((hz, idx) => {
         const osc = ctx.createOscillator();
         osc.type = idx % 2 === 0 ? "triangle" : "sine";
         osc.frequency.value = hz;
@@ -237,9 +252,9 @@
       chordLp.connect(chordTrem);
       chordTrem.connect(chordGain);
       chordGain.connect(this.compressor);
-      this.tracks.chord = { gain: chordGain, maxGain: 0.22 };
+      this.tracks.chord = { gain: chordGain, maxGain: 0.21 };
 
-      // 6. Vinyl warmth track
+      // 5. Vinyl
       const vinylSrc = ctx.createBufferSource();
       vinylSrc.buffer = pinkBuf;
       vinylSrc.loop = true;
@@ -255,7 +270,7 @@
       vinylSrc.start();
       this.tracks.vinyl = { gain: vinylGain, maxGain: 0.11 };
 
-      // 7. Distant Night Train track
+      // 6. Train
       const trainSrc = ctx.createBufferSource();
       trainSrc.buffer = brownBuf;
       trainSrc.loop = true;
@@ -271,11 +286,11 @@
       this.tracks.train = { gain: trainGain, maxGain: 0.24 };
 
       this._startProceduralLoops();
+      if (this.recordPlaying) this._restartRecordScheduler();
       return true;
     }
 
     _startProceduralLoops() {
-      // Evolve Lo-Fi chord every 7.5 seconds
       this.intervals.push(
         setInterval(() => {
           if (!this.ctx || !this.enabled || !this.trackState.chord.active) return;
@@ -288,7 +303,6 @@
         }, 7500)
       );
 
-      // Fireplace crackle & Vinyl dust pops
       this.intervals.push(
         setInterval(() => {
           if (!this.ctx || !this.enabled) return;
@@ -309,7 +323,6 @@
         }, 280)
       );
 
-      // Distant train rail cadence ("da-dum ... da-dum")
       this.intervals.push(
         setInterval(() => {
           if (!this.ctx || !this.enabled || !this.trackState.train.active) return;
@@ -318,6 +331,108 @@
           this._triggerRailThump(0.22, 0.042 * vol);
         }, 1650)
       );
+    }
+
+    // ===== Procedural Vinyl Record Deck =====
+    getCurrentRecord() {
+      const list = MR.RECORDS || [];
+      return list.find((r) => r.id === this.recordId) || list[0];
+    }
+
+    setRecord(recordId, playing) {
+      if (recordId) this.recordId = recordId;
+      if (typeof playing === "boolean") this.recordPlaying = playing;
+      this.recordStep = 0;
+      if (this.recordPlaying && this.ctx && this.enabled) {
+        this._restartRecordScheduler();
+      } else {
+        this._stopRecordScheduler();
+      }
+    }
+
+    setRecordVolume(vol) {
+      this.recordVolume = Math.max(0, Math.min(1, Number(vol) || 0));
+      if (this.ctx && this.recordBus) {
+        this.recordBus.gain.setTargetAtTime(this.recordVolume * 0.55, this.ctx.currentTime, 0.08);
+      }
+    }
+
+    _stopRecordScheduler() {
+      if (this.recordTimer) {
+        clearInterval(this.recordTimer);
+        this.recordTimer = null;
+      }
+    }
+
+    _restartRecordScheduler() {
+      this._stopRecordScheduler();
+      const rec = this.getCurrentRecord();
+      if (!rec || !this.ctx || !this.enabled || !this.recordPlaying) return;
+      const stepMs = Math.round((60 / rec.bpm / 2) * 1000);
+      this._playRecordStep(rec);
+      this.recordTimer = setInterval(() => {
+        if (!this.ctx || !this.enabled || !this.recordPlaying) return;
+        this._playRecordStep(rec);
+      }, stepMs);
+    }
+
+    _playRecordStep(rec) {
+      const ctx = this.ctx;
+      const now = ctx.currentTime;
+      const step = this.recordStep;
+      const melLen = rec.melody.length;
+      const chordSpan = Math.max(3, Math.floor(melLen / rec.chords.length));
+
+      // Play warm felt-piano chord + soft sub bass on bar downbeats
+      if (step % chordSpan === 0) {
+        const chordIdx = Math.floor((step % melLen) / chordSpan) % rec.chords.length;
+        const chord = rec.chords[chordIdx];
+        chord.forEach((hz, i) => {
+          const osc = ctx.createOscillator();
+          osc.type = i === 0 ? "sine" : "triangle";
+          osc.frequency.setValueAtTime(hz, now);
+          osc.detune.value = (i - 1.5) * 3;
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(0.0001, now);
+          g.gain.linearRampToValueAtTime(i === 0 ? 0.14 : 0.075, now + 0.08);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 2.3);
+          osc.connect(g);
+          g.connect(this.recordInput);
+          osc.start(now);
+          osc.stop(now + 2.4);
+        });
+
+        // Soft warm sub-bass root
+        const bass = ctx.createOscillator();
+        bass.type = "sine";
+        bass.frequency.setValueAtTime(chord[0] * 0.5, now);
+        const bg = ctx.createGain();
+        bg.gain.setValueAtTime(0.0001, now);
+        bg.gain.linearRampToValueAtTime(0.16, now + 0.06);
+        bg.gain.exponentialRampToValueAtTime(0.0001, now + 2.1);
+        bass.connect(bg);
+        bg.connect(this.recordInput);
+        bass.start(now);
+        bass.stop(now + 2.2);
+      }
+
+      // Play delicate melody note
+      const noteHz = rec.melody[step % melLen];
+      if (noteHz && noteHz > 0) {
+        const osc = ctx.createOscillator();
+        osc.type = rec.id === "midnight-waltz" ? "sine" : "triangle";
+        osc.frequency.setValueAtTime(noteHz, now);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(0.11, now + 0.025);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 1.15);
+        osc.connect(g);
+        g.connect(this.recordInput);
+        osc.start(now);
+        osc.stop(now + 1.25);
+      }
+
+      this.recordStep = (this.recordStep + 1) % (melLen * 4);
     }
 
     _triggerPop(freq, peak, dur) {
@@ -367,17 +482,18 @@
         0.08
       );
       this._syncAllTracks();
+      if (this.enabled && this.recordPlaying) {
+        this._restartRecordScheduler();
+      } else {
+        this._stopRecordScheduler();
+      }
       return this.enabled;
     }
 
     setMasterVolume(vol) {
       this.masterVolume = Math.max(0, Math.min(1, Number(vol) || 0));
       if (this.ctx && this.enabled) {
-        this.masterGain.gain.setTargetAtTime(
-          this.masterVolume,
-          this.ctx.currentTime,
-          0.05
-        );
+        this.masterGain.gain.setTargetAtTime(this.masterVolume, this.ctx.currentTime, 0.05);
       }
     }
 
@@ -398,10 +514,6 @@
       return copy;
     }
 
-    getActiveTrackIds() {
-      return Object.keys(this.trackState).filter((k) => this.trackState[k].active);
-    }
-
     _syncTrack(id) {
       if (!this.ctx || !this.tracks[id]) return;
       const st = this.trackState[id];
@@ -417,16 +529,10 @@
     updateTunerSignal(strength, nearestDist) {
       if (!this.ctx || !this.enabled || !this.staticGain) return;
       const now = this.ctx.currentTime;
-      // Static fades smoothly when locked onto a clear station
       const staticLevel = 0.068 * (1 - strength * 0.91);
       this.staticGain.gain.setTargetAtTime(staticLevel, now, 0.05);
-      this.staticFilter.frequency.setTargetAtTime(
-        1050 + (1 - strength) * 900,
-        now,
-        0.06
-      );
+      this.staticFilter.frequency.setTargetAtTime(1050 + (1 - strength) * 900, now, 0.06);
 
-      // Subtle heterodyne whistle only while approaching a station
       if (nearestDist > 0.18 && nearestDist < 0.85) {
         const proximity = 1 - (nearestDist - 0.18) / 0.67;
         const pitch = 420 + nearestDist * 980;
@@ -448,6 +554,11 @@
     playSignalLock() {
       if (!this.ctx || !this.enabled) return;
       this._playNotes([523.25, 659.25], 0.09, 0.045, "sine");
+    }
+
+    playShootingStarChime() {
+      if (!this.ctx || !this.enabled) return;
+      this._playNotes([1046.5, 1318.5, 1567.98], 0.07, 0.032, "sine");
     }
 
     playWindowLit(isResonant) {
@@ -484,8 +595,14 @@
 
     getWaveformData() {
       if (!this.analyser || !this.enabled) return null;
-      this.analyser.getByteTimeDomainData(this.analyserData);
-      return this.analyserData;
+      this.analyser.getByteTimeDomainData(this.waveformData);
+      return this.waveformData;
+    }
+
+    getFrequencyData() {
+      if (!this.analyser || !this.enabled) return null;
+      this.analyser.getByteFrequencyData(this.freqData);
+      return this.freqData;
     }
 
     fadeOutAndStop(durationSec) {

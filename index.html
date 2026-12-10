@@ -7,23 +7,29 @@
   <link rel="stylesheet" href="styles/style.css" />
 </head>
 <body>
-  <div class="room">
-    <!-- 窗外城市天际线 -->
-    <header class="window-skyline">
+  <div class="room" id="roomRoot">
+    <!-- 窗外城市天际线（可悬停查看地标、点击直达频段或放流星） -->
+    <header class="window-skyline" id="skylineWrap">
       <canvas id="skyCanvas" width="960" height="220" aria-label="深夜城市夜景天际线"></canvas>
+      <div id="skyTooltip" class="sky-tooltip hidden" role="tooltip"></div>
       <div class="sky-hud-left">
         <span class="station-badge">FM 88.0–108.0</span>
         <span class="dawn-stage" id="dawnStage">午夜微雨</span>
       </div>
       <div class="sky-info">
         <span id="nightClock" class="clock-pill">00:30 AM</span>
-        <span>点亮 <strong id="litCount">0 / 8</strong> 扇窗</span>
+        <span>点亮 <strong id="litCount">0 / 10</strong> 扇窗</span>
         <span class="res-pill" title="氛围深度共鸣次数">✨ <strong id="resCount">0</strong></span>
         <button id="btnSleepTimer" class="hud-btn" title="设置睡眠定时淡出">🌙 <span id="sleepLabel">定时</span></button>
+        <button id="btnFocusMode" class="hud-btn" title="切换沉浸陪伴模式 (快捷键 M)">🌌 <span id="focusLabel">沉浸</span></button>
+      </div>
+      <div class="sky-ticker">
+        <span class="ticker-dot"></span>
+        <span id="tickerText">点击夜空可许愿放流星 · 悬停或点击已发现的城市地标可快速调频</span>
       </div>
     </header>
 
-    <main class="console">
+    <main class="console" id="mainConsole">
       <!-- 左侧：复古广播调音台 -->
       <section class="radio-deck" aria-label="调频广播台">
         <div class="deck-top">
@@ -33,12 +39,12 @@
           </div>
           <div class="deck-btns">
             <button id="btnScan" class="btn" title="自动搜寻下一位未点亮的听众 (快捷键 S)">📡 搜台</button>
-            <button id="btnLog" class="btn" title="查看今夜日志与破晓明信片 (快捷键 L)">📻 日志</button>
+            <button id="btnLog" class="btn" title="查看今夜日志、城市图鉴与明信片 (快捷键 L)">📻 日志</button>
             <button id="btnAudio" class="btn primary" title="开启或静音电台声音 (快捷键 Space)">开启声音</button>
           </div>
         </div>
 
-        <!-- 频率显示 + CRT示波器 + LED信号表 -->
+        <!-- 频率显示 + 3模式CRT示波器 + LED信号表 -->
         <div class="tuner-display">
           <div class="freq-readout">
             <div class="freq-status">
@@ -50,8 +56,8 @@
             </div>
           </div>
 
-          <div class="scope-wrap">
-            <canvas id="scopeCanvas" width="420" height="84" aria-label="实时音频示波器"></canvas>
+          <div class="scope-wrap" id="scopeWrap" title="点击切换示波器模式：波形 / 频谱 / 双轨 (快捷键 V)">
+            <canvas id="scopeCanvas" width="420" height="84" aria-label="实时音频示波器，点击切换显示模式"></canvas>
           </div>
 
           <div class="signal-meter">
@@ -70,7 +76,7 @@
           </div>
         </div>
 
-        <!-- 玻璃发光刻度盘 + 实体旋钮 + 滑杆 -->
+        <!-- 玻璃发光刻度盘 + 实体旋转旋钮 + 滑杆 -->
         <div class="tuner-controls">
           <div class="dial-area">
             <div class="dial-scale" id="dialScale" aria-label="调频刻度盘">
@@ -96,6 +102,35 @@
           </div>
         </div>
 
+        <!-- 点歌黑胶唱机 -->
+        <div class="turntable-deck" id="turntableDeck">
+          <div class="vinyl-disc-wrap">
+            <div class="vinyl-disc" id="vinylDisc">
+              <div class="vinyl-label" id="vinylLabel"></div>
+              <div class="vinyl-hole"></div>
+            </div>
+            <div class="tonearm" id="tonearm"></div>
+          </div>
+          <div class="record-info">
+            <div class="record-title-row">
+              <span class="record-tag">点歌黑胶台</span>
+              <strong id="recordTitle">《雨夜蓝调》</strong>
+            </div>
+            <p class="record-desc" id="recordDesc">慵懒温暖的电钢与微光钟琴</p>
+          </div>
+          <div class="record-controls">
+            <div class="record-btns">
+              <button id="btnPrevRecord" class="mini-btn" title="上一张唱片" aria-label="上一张唱片">⏮</button>
+              <button id="btnPlayRecord" class="mini-btn play" title="播放或暂停黑胶唱片 (快捷键 P)" aria-label="播放或暂停黑胶唱片">▶ 播放</button>
+              <button id="btnNextRecord" class="mini-btn" title="下一张唱片" aria-label="下一张唱片">⏭</button>
+            </div>
+            <div class="record-vol-row">
+              <span>🎵</span>
+              <input type="range" id="recordVol" min="10" max="100" value="55" aria-label="黑胶唱片音量" />
+            </div>
+          </div>
+        </div>
+
         <!-- 6轨氛围混音台 + 预设 -->
         <div class="mixer">
           <div class="mixer-head">
@@ -114,12 +149,13 @@
             <span></span><span></span><span></span><span></span><span></span>
           </div>
           <p class="empty-title">沙沙的电流声在空气里流淌…</p>
-          <p class="muted">在 88.0 ~ 108.0 MHz 之间慢慢旋转调频旋钮，捕捉失眠者的微弱电波。</p>
+          <p class="muted">在 88.0 ~ 108.0 MHz 之间慢慢旋转调频旋钮，捕捉 10 位失眠者与 3 段隐藏电波。</p>
           <div class="shortcut-tips">
             <span><kbd>←</kbd><kbd>→</kbd> 微调</span>
-            <span><kbd>Shift</kbd>+方向 快调</span>
-            <span><kbd>S</kbd> 自动搜台</span>
-            <span><kbd>Space</kbd> 开关声</span>
+            <span><kbd>S</kbd> 搜台</span>
+            <span><kbd>P</kbd> 黑胶</span>
+            <span><kbd>V</kbd> 示波器</span>
+            <span><kbd>M</kbd> 沉浸</span>
           </div>
           <button id="btnEmptyScan" class="btn primary scan-cta">📡 搜寻下一段电波</button>
         </div>
@@ -150,12 +186,23 @@
             <p class="caller-scene hidden" id="callerScene"></p>
           </div>
 
+          <!-- 第一阶段：倾听与回应 -->
           <div class="reply-box" id="replyBox">
-            <div class="reply-label">选一句寄语送给 Ta（打开偏爱氛围音可触发深度共鸣）：</div>
+            <div class="reply-label">第一步 · 选一句寄语回应 Ta（打开偏爱氛围音可触发深度共鸣）：</div>
             <div id="replyOptions" class="reply-options"></div>
           </div>
 
+          <!-- 听众即时回响 + 城市羁绊 -->
           <div id="callerFeedback" class="feedback hidden"></div>
+          <div id="crossLinkBox" class="crosslink-box hidden"></div>
+
+          <!-- 第二阶段：晚安寄语点亮窗火 -->
+          <div class="reply-box hidden" id="stage2Box">
+            <div class="reply-label">第二步 · 送出一句晚安收尾，点亮 Ta 窗前的灯火：</div>
+            <div id="signOffOptions" class="reply-options"></div>
+          </div>
+
+          <div id="signOffFeedback" class="feedback signoff hidden"></div>
           <div id="resonanceFeedback" class="resonance-box hidden"></div>
 
           <div id="nextActionRow" class="next-action-row hidden">
@@ -166,7 +213,7 @@
       </section>
     </main>
 
-    <!-- 日志与破晓明信片弹窗 -->
+    <!-- 日志、城市 QSL 图鉴与破晓明信片弹窗 -->
     <div id="logModal" class="modal-bg hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
       <div class="modal-box">
         <div class="modal-head">
@@ -176,11 +223,16 @@
 
         <div class="modal-tabs">
           <button class="tab-btn active" data-tab="records">📻 来电记录</button>
-          <button class="tab-btn" data-tab="postcard">🌅 破晓明信片 &amp; 存档</button>
+          <button class="tab-btn" data-tab="directory">🗺️ 城市图鉴 (QSL)</button>
+          <button class="tab-btn" data-tab="postcard">🌅 破晓明信片</button>
         </div>
 
         <div id="tabRecords" class="tab-panel">
           <div id="logList" class="log-list"></div>
+        </div>
+
+        <div id="tabDirectory" class="tab-panel hidden">
+          <div id="qslGrid" class="qsl-grid"></div>
         </div>
 
         <div id="tabPostcard" class="tab-panel hidden">

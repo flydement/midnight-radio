@@ -1122,6 +1122,324 @@ kbd {
   z-index: 60;
 }
 
+/* ===== 天际线交互提示与底部广播跑马灯 ===== */
+#skyCanvas {
+  cursor: crosshair;
+}
+
+.sky-tooltip {
+  position: absolute;
+  pointer-events: none;
+  background: rgba(11, 16, 30, 0.92);
+  color: var(--amber-soft);
+  border: 1px solid rgba(244, 178, 89, 0.55);
+  border-radius: 8px;
+  padding: 4px 10px;
+  font-size: 11.5px;
+  white-space: nowrap;
+  transform: translate(-50%, -125%);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+  z-index: 12;
+}
+
+.sky-ticker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  background: rgba(7, 11, 22, 0.9);
+  border-top: 1px solid rgba(244, 178, 89, 0.16);
+  font-size: 11.5px;
+  color: #b7c4db;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ticker-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 8px rgba(74, 222, 128, 0.8);
+  flex-shrink: 0;
+}
+
+.scope-wrap {
+  cursor: pointer;
+}
+
+/* ===== 点歌黑胶唱机 ===== */
+.turntable-deck {
+  display: grid;
+  grid-template-columns: 60px 1fr auto;
+  gap: 11px;
+  align-items: center;
+  background: rgba(10, 12, 16, 0.65);
+  border: 1px solid #3f3329;
+  border-radius: 12px;
+  padding: 9px 11px;
+  margin-bottom: 12px;
+}
+
+.vinyl-disc-wrap {
+  position: relative;
+  width: 54px;
+  height: 54px;
+}
+
+.vinyl-disc {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  background:
+    repeating-radial-gradient(
+      circle at center,
+      #161618 0px,
+      #161618 2px,
+      #232327 2.5px,
+      #161618 4px
+    );
+  border: 1.5px solid #3d352e;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6);
+  animation: vinylSpin 5.5s linear infinite;
+  animation-play-state: paused;
+}
+
+.vinyl-disc.playing {
+  animation-play-state: running;
+}
+
+@keyframes vinylSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.vinyl-label {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #d97706;
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
+}
+
+.vinyl-hole {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #0d0d0f;
+}
+
+.tonearm {
+  position: absolute;
+  top: 2px;
+  right: -4px;
+  width: 3px;
+  height: 30px;
+  background: linear-gradient(180deg, #d6c5b3, #8f7e6c);
+  border-radius: 2px;
+  transform-origin: top center;
+  transform: rotate(-16deg);
+  transition: transform 0.35s ease;
+  pointer-events: none;
+}
+
+.tonearm.engaged {
+  transform: rotate(16deg);
+}
+
+.record-info {
+  min-width: 0;
+}
+
+.record-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.record-tag {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--amber);
+  background: rgba(244, 178, 89, 0.14);
+  border: 1px solid rgba(244, 178, 89, 0.32);
+  padding: 1px 6px;
+  border-radius: 99px;
+}
+
+.record-title-row strong {
+  font-size: 13.5px;
+  color: var(--amber-soft);
+}
+
+.record-desc {
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.record-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  align-items: flex-end;
+}
+
+.record-btns {
+  display: flex;
+  gap: 4px;
+}
+
+.mini-btn {
+  background: #2b231d;
+  color: var(--text);
+  border: 1px solid #4d3f33;
+  border-radius: 7px;
+  padding: 4px 8px;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.mini-btn:hover {
+  border-color: var(--amber);
+}
+
+.mini-btn.play.active {
+  background: rgba(74, 222, 128, 0.18);
+  border-color: var(--green);
+  color: #bbf7d0;
+}
+
+.record-vol-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  width: 108px;
+}
+
+#recordVol {
+  width: 100%;
+  height: 4px;
+  accent-color: var(--amber);
+  cursor: pointer;
+}
+
+/* ===== 城市羁绊与二段收尾 ===== */
+.crosslink-box {
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(139, 92, 246, 0.14);
+  border: 1px solid rgba(167, 139, 250, 0.45);
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: #ede9fe;
+}
+
+.feedback.signoff {
+  background: rgba(244, 178, 89, 0.12);
+  border-color: rgba(244, 178, 89, 0.42);
+  color: var(--amber-soft);
+}
+
+/* ===== 城市 QSL 图鉴卡片网格 ===== */
+.qsl-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 9px;
+}
+
+.qsl-card {
+  background: #231d19;
+  border: 1px solid #3f332a;
+  border-radius: 10px;
+  padding: 10px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: border-color 0.15s, transform 0.12s;
+}
+
+.qsl-card.clickable {
+  cursor: pointer;
+}
+
+.qsl-card.clickable:hover {
+  border-color: var(--amber);
+  transform: translateY(-1px);
+}
+
+.qsl-card.lit {
+  border-color: rgba(74, 222, 128, 0.45);
+  background: rgba(74, 222, 128, 0.06);
+}
+
+.qsl-card.secret {
+  border-color: rgba(94, 234, 212, 0.45);
+  background: rgba(94, 234, 212, 0.06);
+}
+
+.qsl-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+}
+
+.qsl-freq {
+  font-weight: 800;
+  color: var(--amber);
+  font-variant-numeric: tabular-nums;
+}
+
+.qsl-status {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.qsl-card.lit .qsl-status {
+  color: var(--green);
+}
+
+.qsl-card.secret .qsl-status {
+  color: var(--cyan);
+}
+
+.qsl-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.qsl-meta {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* ===== 沉浸陪伴模式 (Focus / Sleep Mode) ===== */
+.room.focus-mode {
+  max-width: 920px;
+}
+
+.room.focus-mode .console {
+  grid-template-columns: 1fr;
+}
+
+.room.focus-mode .caller-card,
+.room.focus-mode .tuner-display,
+.room.focus-mode .tuner-controls {
+  display: none;
+}
+
 /* ===== 响应式适配 ===== */
 @media (max-width: 880px) {
   .console {
@@ -1144,9 +1462,9 @@ kbd {
     right: 8px;
     left: 8px;
     justify-content: space-between;
-    font-size: 11.5px;
-    gap: 6px;
-    padding: 4px 10px;
+    font-size: 11px;
+    gap: 4px;
+    padding: 4px 8px;
   }
   .tuner-display {
     grid-template-columns: 1fr;
@@ -1154,11 +1472,23 @@ kbd {
   .tuner-controls {
     grid-template-columns: 1fr;
   }
+  .turntable-deck {
+    grid-template-columns: 54px 1fr;
+  }
+  .record-controls {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+  }
   .knob-wrap {
     flex-direction: row;
     justify-content: center;
   }
   .tracks-grid {
     grid-template-columns: repeat(2, 1fr);
+  }
+  .qsl-grid {
+    grid-template-columns: 1fr;
   }
 }

@@ -32,20 +32,22 @@
       this.targetDawn = 0;
       this.busX = 120;
       this.trainX = -180;
+      this.planeProg = 0;
       this.motes = [];
-      this.shootingStar = null;
+      this.shootingStars = [];
       this.nextShootAt = 4000;
+      this.scopeMode = "wave"; // "wave" | "spectrum" | "lissajous"
+      this.hoveredLandmark = null;
 
-      // Distant skyline silhouettes
       this.farBuildings = Array.from({ length: 24 }, (_, i) => ({
         x: i * 42 - 8,
         w: 36 + ((i * 13) % 18),
         h: 58 + ((i * 29) % 72)
       }));
 
-      // Foreground buildings with landmark assignments
+      // Foreground buildings with all 10 caller landmarks represented
       this.buildings = [
-        { x: 10, w: 62, h: 112, landmark: null, roof: "flat" },
+        { x: 10, w: 62, h: 102, landmark: "bookstore", roof: "gable" },
         { x: 78, w: 74, h: 138, landmark: "hospital", roof: "cross" },
         { x: 160, w: 58, h: 94, landmark: "konbini", roof: "flat" },
         { x: 226, w: 68, h: 122, landmark: "balcony", roof: "gable" },
@@ -55,10 +57,10 @@
         { x: 518, w: 70, h: 96, landmark: "bakery", roof: "chimney" },
         { x: 596, w: 66, h: 142, landmark: "apartment", roof: "flat" },
         { x: 670, w: 58, h: 108, landmark: null, roof: "flat" },
-        { x: 736, w: 62, h: 86, landmark: null, roof: "flat" }
+        { x: 736, w: 60, h: 72, landmark: "airport", roof: "radar" }
       ];
 
-      this.stars = Array.from({ length: 58 }, (_, i) => ({
+      this.stars = Array.from({ length: 62 }, (_, i) => ({
         x: ((i * 97) % (SKY_W - 20)) + 10,
         y: ((i * 43) % 108) + 8,
         r: i % 5 === 0 ? 1.7 : 1.1,
@@ -78,9 +80,7 @@
         len: 7 + Math.random() * 6
       }));
 
-      this.steamPuffs = Array.from({ length: 7 }, (_, i) => ({
-        phase: i * 0.9
-      }));
+      this.steamPuffs = Array.from({ length: 7 }, (_, i) => ({ phase: i * 0.9 }));
 
       this.setupDPR();
     }
@@ -96,11 +96,56 @@
       this.scopeCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
 
+    cycleScopeMode() {
+      const order = ["wave", "spectrum", "lissajous"];
+      const idx = order.indexOf(this.scopeMode);
+      this.scopeMode = order[(idx + 1) % order.length];
+      return this.scopeMode;
+    }
+
+    clientToSkyCoords(clientX, clientY) {
+      const rect = this.skyCanvas.getBoundingClientRect();
+      return {
+        x: ((clientX - rect.left) / rect.width) * SKY_W,
+        y: ((clientY - rect.top) / rect.height) * SKY_H
+      };
+    }
+
+    hitTestLandmark(x, y) {
+      // Check bus first
+      if (x >= this.busX - 6 && x <= this.busX + 52 && y >= SKY_H - 30 && y <= SKY_H) {
+        return "bus";
+      }
+      // Check lighthouse area
+      if (x >= 845 && x <= 930 && y >= SKY_H - 145 && y <= SKY_H - 30) {
+        return "lighthouse";
+      }
+      // Check buildings
+      for (const b of this.buildings) {
+        if (!b.landmark) continue;
+        const topY = SKY_H - b.h - 18;
+        if (x >= b.x && x <= b.x + b.w && y >= topY && y <= SKY_H - 12) {
+          return b.landmark;
+        }
+      }
+      return null;
+    }
+
+    launchShootingStar(x, y) {
+      this.shootingStars.push({
+        x: typeof x === "number" ? x : 160 + Math.random() * 580,
+        y: typeof y === "number" ? Math.min(110, Math.max(12, y)) : 16 + Math.random() * 44,
+        vx: 250 + Math.random() * 60,
+        vy: 65 + Math.random() * 30,
+        life: 1
+      });
+    }
+
     triggerCelebrate(landmark) {
       let cx = SKY_W * 0.5;
       let cy = SKY_H * 0.6;
       if (landmark === "lighthouse") {
-        cx = 875;
+        cx = 883;
         cy = 105;
       } else if (landmark === "bus") {
         cx = this.busX + 25;
@@ -112,26 +157,25 @@
           cy = SKY_H - b.h * 0.55;
         }
       }
-      for (let i = 0; i < 18; i++) {
+      for (let i = 0; i < 20; i++) {
         this.motes.push({
           x: cx + (Math.random() - 0.5) * 34,
           y: cy + (Math.random() - 0.5) * 18,
-          vx: (Math.random() - 0.5) * 20,
-          vy: -22 - Math.random() * 32,
+          vx: (Math.random() - 0.5) * 24,
+          vy: -22 - Math.random() * 34,
           life: 1,
-          size: 1.8 + Math.random() * 2.4
+          size: 1.8 + Math.random() * 2.5
         });
       }
     }
 
     drawSkyline(t, dt, state) {
       const ctx = this.skyCtx;
-      const totalMain = (MR.CALLERS || []).length || 8;
+      const totalMain = (MR.CALLERS || []).length || 10;
       this.targetDawn = Math.min(1, state.comforted.size / totalMain);
       this.dawnProgress += (this.targetDawn - this.dawnProgress) * Math.min(1, dt * 2.2);
       const p = this.dawnProgress;
 
-      // Sky gradient interpolation: midnight -> twilight -> rose dawn
       let topCol, midCol, botCol;
       if (p < 0.5) {
         const k = p * 2;
@@ -164,31 +208,25 @@
       });
       ctx.globalAlpha = 1;
 
-      // Periodic shooting star
-      if (t > this.nextShootAt && !this.shootingStar && p < 0.85) {
-        this.shootingStar = {
-          x: 160 + Math.random() * 580,
-          y: 16 + Math.random() * 44,
-          vx: 260,
-          vy: 75,
-          life: 1
-        };
-        this.nextShootAt = t + 9000 + Math.random() * 10000;
+      // Ambient shooting stars
+      if (t > this.nextShootAt && this.shootingStars.length === 0 && p < 0.85) {
+        this.launchShootingStar();
+        this.nextShootAt = t + 9500 + Math.random() * 10000;
       }
-      if (this.shootingStar) {
-        const st = this.shootingStar;
+      for (let i = this.shootingStars.length - 1; i >= 0; i--) {
+        const st = this.shootingStars[i];
         st.x += st.vx * dt;
         st.y += st.vy * dt;
-        st.life -= dt * 1.4;
+        st.life -= dt * 1.3;
         if (st.life <= 0) {
-          this.shootingStar = null;
+          this.shootingStars.splice(i, 1);
         } else {
           ctx.save();
-          ctx.strokeStyle = `rgba(255, 240, 200, ${st.life * 0.85})`;
-          ctx.lineWidth = 1.6;
+          ctx.strokeStyle = `rgba(255, 240, 200, ${st.life * 0.9})`;
+          ctx.lineWidth = 1.7;
           ctx.beginPath();
           ctx.moveTo(st.x, st.y);
-          ctx.lineTo(st.x - 36, st.y - 10);
+          ctx.lineTo(st.x - 40, st.y - 11);
           ctx.stroke();
           ctx.restore();
         }
@@ -217,7 +255,31 @@
       ctx.fill();
       ctx.restore();
 
-      // Soft drifting clouds
+      // Climbing cargo plane when airport is lit
+      const airportLit = state.litLandmarks.has("airport");
+      if (airportLit) {
+        this.planeProg = (this.planeProg + dt * 0.065) % 1;
+        const px = 760 - this.planeProg * 560;
+        const py = 128 - this.planeProg * 95;
+        ctx.save();
+        ctx.fillStyle = "rgba(226, 232, 240, 0.78)";
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(px + 12, py + 2);
+        ctx.lineTo(px + 9, py + 5);
+        ctx.closePath();
+        ctx.fill();
+        const strobe = Math.sin(t * 0.015) > 0.3;
+        if (strobe) {
+          ctx.fillStyle = "#fb7185";
+          ctx.beginPath();
+          ctx.arc(px + 5, py + 2, 1.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // Clouds
       ctx.fillStyle = `rgba(180, 195, 230, ${0.06 + p * 0.08})`;
       this.clouds.forEach((c) => {
         c.x += c.speed * dt;
@@ -227,17 +289,17 @@
         ctx.fill();
       });
 
-      // Distant skyline silhouettes
+      // Distant skyline
       ctx.fillStyle = "rgba(8, 13, 28, 0.72)";
       this.farBuildings.forEach((fb) => {
         ctx.fillRect(fb.x, SKY_H - fb.h - 14, fb.w, fb.h + 14);
       });
 
-      // Elevated viaduct + distant train (visible when train track is active)
+      // Viaduct + distant train
       const trainVol = state.tracks.train && state.tracks.train.active ? state.tracks.train.volume : 0;
       if (trainVol > 0) {
         ctx.fillStyle = "rgba(12, 18, 34, 0.9)";
-        ctx.fillRect(0, SKY_H - 54, 760, 4);
+        ctx.fillRect(0, SKY_H - 54, 795, 4);
         this.trainX += (68 + trainVol * 35) * dt;
         if (this.trainX > 820) this.trainX = -170;
         ctx.fillStyle = "#172038";
@@ -248,32 +310,31 @@
         }
       }
 
-      // Coastal horizon water on the right (below lighthouse)
+      // Coastal water
       const waveVol = state.tracks.wave && state.tracks.wave.active ? state.tracks.wave.volume : 0;
-      const seaGrad = ctx.createLinearGradient(790, SKY_H - 36, 790, SKY_H);
+      const seaGrad = ctx.createLinearGradient(795, SKY_H - 36, 795, SKY_H);
       seaGrad.addColorStop(0, "#0b152b");
       seaGrad.addColorStop(1, "#070c1a");
       ctx.fillStyle = seaGrad;
-      ctx.fillRect(790, SKY_H - 36, SKY_W - 790, 36);
+      ctx.fillRect(795, SKY_H - 36, SKY_W - 795, 36);
 
-      // Shimmering ocean reflections
       const shimmerAlpha = 0.16 + waveVol * 0.35;
       ctx.strokeStyle = `rgba(244, 198, 126, ${shimmerAlpha})`;
       ctx.lineWidth = 1.2;
       for (let i = 0; i < 6; i++) {
         const sy = SKY_H - 30 + i * 5;
         const sw = 24 + Math.sin(t * 0.002 + i * 1.4) * 14;
-        const sx = 855 + Math.cos(t * 0.0015 + i) * 12;
+        const sx = 860 + Math.cos(t * 0.0015 + i) * 12;
         ctx.beginPath();
         ctx.moveTo(sx - sw * 0.5, sy);
         ctx.lineTo(sx + sw * 0.5, sy);
         ctx.stroke();
       }
 
-      // Lighthouse landmark (Cheng An)
+      // Lighthouse
       const lighthouseLit = state.litLandmarks.has("lighthouse");
+      const lhHover = this.hoveredLandmark === "lighthouse";
       ctx.fillStyle = "#0a0f1f";
-      // Cliff
       ctx.beginPath();
       ctx.moveTo(820, SKY_H - 32);
       ctx.lineTo(860, SKY_H - 62);
@@ -281,8 +342,7 @@
       ctx.lineTo(960, SKY_H - 32);
       ctx.closePath();
       ctx.fill();
-      // Tower body
-      ctx.fillStyle = "#161d30";
+      ctx.fillStyle = lhHover ? "#232e4d" : "#161d30";
       ctx.beginPath();
       ctx.moveTo(873, SKY_H - 60);
       ctx.lineTo(877, SKY_H - 122);
@@ -290,7 +350,6 @@
       ctx.lineTo(893, SKY_H - 60);
       ctx.closePath();
       ctx.fill();
-      // Lantern room
       ctx.fillStyle = lighthouseLit ? "#fde08d" : "#2f3a54";
       ctx.fillRect(877, SKY_H - 131, 12, 9);
       ctx.fillStyle = "#111726";
@@ -301,11 +360,15 @@
       ctx.closePath();
       ctx.fill();
 
-      // Rotating lighthouse beam
       if (lighthouseLit) {
         const sweep = Math.sin(t * 0.0014);
         ctx.save();
-        const beamGrad = ctx.createLinearGradient(883, SKY_H - 127, 883 - 190 * (0.4 + 0.6 * Math.abs(sweep)), SKY_H - 135);
+        const beamGrad = ctx.createLinearGradient(
+          883,
+          SKY_H - 127,
+          883 - 190 * (0.4 + 0.6 * Math.abs(sweep)),
+          SKY_H - 135
+        );
         beamGrad.addColorStop(0, "rgba(253, 224, 141, 0.52)");
         beamGrad.addColorStop(1, "rgba(253, 224, 141, 0)");
         ctx.fillStyle = beamGrad;
@@ -318,21 +381,23 @@
         ctx.restore();
       }
 
-      // Foreground City Buildings
+      // Foreground Buildings
       this.buildings.forEach((b) => {
         const topY = SKY_H - b.h - 14;
         const isLit = b.landmark && state.litLandmarks.has(b.landmark);
         const isActive = state.activeLandmark && b.landmark === state.activeLandmark;
+        const isHover = b.landmark && this.hoveredLandmark === b.landmark;
 
-        ctx.fillStyle = "#0a0f1d";
+        ctx.fillStyle = isHover ? "#131b30" : "#0a0f1d";
         ctx.fillRect(b.x, topY, b.w, b.h + 14);
-        ctx.strokeStyle = isActive
-          ? "rgba(244, 178, 89, 0.45)"
+        ctx.strokeStyle = isHover
+          ? "rgba(244, 178, 89, 0.78)"
+          : isActive
+          ? "rgba(244, 178, 89, 0.48)"
           : "rgba(45, 60, 95, 0.35)";
-        ctx.lineWidth = 1;
+        ctx.lineWidth = isHover ? 1.5 : 1;
         ctx.strokeRect(b.x + 0.5, topY + 0.5, b.w - 1, b.h + 14);
 
-        // Rooftop details
         if (b.roof === "antenna") {
           ctx.strokeStyle = "#2b3959";
           ctx.beginPath();
@@ -345,8 +410,7 @@
           ctx.arc(b.x + b.w * 0.5, topY - 27, 2.3, 0, Math.PI * 2);
           ctx.fill();
         } else if (b.roof === "cross") {
-          const crossColor = isLit ? "#fb7185" : "rgba(248, 113, 113, 0.35)";
-          ctx.fillStyle = crossColor;
+          ctx.fillStyle = isLit ? "#fb7185" : "rgba(248, 113, 113, 0.35)";
           ctx.fillRect(b.x + b.w * 0.5 - 2, topY - 12, 4, 10);
           ctx.fillRect(b.x + b.w * 0.5 - 5, topY - 9, 10, 4);
         } else if (b.roof === "watertower") {
@@ -354,13 +418,23 @@
           ctx.fillRect(b.x + 14, topY - 12, 16, 10);
           ctx.fillRect(b.x + 17, topY - 2, 2, 4);
           ctx.fillRect(b.x + 25, topY - 2, 2, 4);
+        } else if (b.roof === "radar") {
+          // Airport control tower dome + rotating green/amber beacon
+          ctx.fillStyle = "#1b2640";
+          ctx.fillRect(b.x + b.w * 0.5 - 12, topY - 14, 24, 14);
+          ctx.fillStyle = isLit ? "#5eead4" : "rgba(94, 234, 212, 0.3)";
+          ctx.fillRect(b.x + b.w * 0.5 - 10, topY - 11, 20, 5);
+          const pulse = 0.35 + 0.65 * Math.abs(Math.sin(t * 0.005));
+          ctx.fillStyle = `rgba(251, 191, 36, ${isLit ? pulse : 0.25})`;
+          ctx.beginPath();
+          ctx.arc(b.x + b.w * 0.5, topY - 17, 2.5, 0, Math.PI * 2);
+          ctx.fill();
         } else if (b.roof === "chimney") {
           ctx.fillStyle = "#161d2f";
           ctx.fillRect(b.x + b.w - 18, topY - 11, 8, 11);
           if (isLit) {
-            // Warm bakery chimney steam
             this.steamPuffs.forEach((sp) => {
-              const prog = ((t * 0.00045 + sp.phase) % 1);
+              const prog = (t * 0.00045 + sp.phase) % 1;
               const sx = b.x + b.w - 14 + Math.sin(prog * 5) * 6;
               const sy = topY - 14 - prog * 34;
               ctx.fillStyle = `rgba(255, 232, 200, ${(1 - prog) * 0.25})`;
@@ -371,14 +445,13 @@
           }
         }
 
-        // Windows grid
+        // Windows
         for (let wy = topY + 11; wy < SKY_H - 26; wy += 15) {
           for (let wx = b.x + 8; wx < b.x + b.w - 10; wx += 13) {
             const hash = (wx * 7 + wy * 13) % 11;
             if (isLit && hash < 7) {
               ctx.fillStyle = "#f5ba63";
               ctx.fillRect(wx, wy, 7, 9);
-              // Subtle warm halo
               ctx.fillStyle = "rgba(245, 186, 99, 0.14)";
               ctx.fillRect(wx - 2, wy - 2, 11, 13);
             } else if (isActive && hash % 3 === 0) {
@@ -391,8 +464,12 @@
           }
         }
 
-        // Special ground-floor / balcony details
-        if (b.landmark === "konbini") {
+        if (b.landmark === "bookstore") {
+          ctx.fillStyle = isLit ? "#fbbf24" : "rgba(251, 191, 36, 0.28)";
+          ctx.fillRect(b.x + 5, SKY_H - 28, b.w - 10, 3);
+          ctx.fillStyle = isLit ? "rgba(254, 215, 140, 0.9)" : "rgba(200, 180, 150, 0.18)";
+          ctx.fillRect(b.x + 8, SKY_H - 24, b.w - 16, 10);
+        } else if (b.landmark === "konbini") {
           ctx.fillStyle = isLit ? "#5eead4" : "rgba(94, 234, 212, 0.28)";
           ctx.fillRect(b.x + 4, SKY_H - 28, b.w - 8, 4);
           ctx.fillStyle = isLit ? "rgba(254, 240, 180, 0.85)" : "rgba(180, 210, 230, 0.18)";
@@ -401,28 +478,33 @@
           ctx.fillStyle = "rgba(244, 178, 89, 0.88)";
           ctx.fillRect(b.x + 8, SKY_H - 25, b.w - 16, 11);
         } else if (b.landmark === "balcony" && isLit) {
-          // Tiny orange cat silhouette sitting in the warm balcony window!
-          const catX = b.x + b.w - 22;
-          const catY = SKY_H - 42;
           ctx.fillStyle = "#f97316";
           ctx.beginPath();
-          ctx.arc(catX, catY, 3.2, 0, Math.PI * 2);
+          ctx.arc(b.x + b.w - 22, SKY_H - 42, 3.2, 0, Math.PI * 2);
           ctx.fill();
+        } else if (b.landmark === "airport") {
+          // Runway amber approach lights
+          for (let rx = 0; rx < 4; rx++) {
+            const on = isLit && Math.floor(t / 240) % 4 === rx;
+            ctx.fillStyle = on ? "#fde047" : isLit ? "rgba(251, 191, 36, 0.45)" : "rgba(251, 191, 36, 0.15)";
+            ctx.beginPath();
+            ctx.arc(b.x + 10 + rx * 13, SKY_H - 20, 2, 0, Math.PI * 2);
+            ctx.fill();
+          }
         }
       });
 
-      // Street road at bottom
+      // Road & Night Bus 214
       ctx.fillStyle = "#080c16";
-      ctx.fillRect(0, SKY_H - 14, 792, 14);
+      ctx.fillRect(0, SKY_H - 14, 796, 14);
       ctx.strokeStyle = "rgba(244, 178, 89, 0.22)";
       ctx.setLineDash([12, 14]);
       ctx.beginPath();
       ctx.moveTo(0, SKY_H - 7);
-      ctx.lineTo(785, SKY_H - 7);
+      ctx.lineTo(790, SKY_H - 7);
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Night Bus 214 (Driver Lao Zhou)
       const busLit = state.litLandmarks.has("bus");
       this.busX += (busLit ? 26 : 14) * dt;
       if (this.busX > 760) this.busX = -65;
@@ -436,7 +518,6 @@
       ctx.fillRect(bx + 5, by + 3, 9, 4);
       ctx.fillRect(bx + 17, by + 3, 9, 4);
       ctx.fillRect(bx + 29, by + 3, 10, 4);
-      // Headlight beam
       const headGrad = ctx.createLinearGradient(bx + 44, by + 9, bx + 84, by + 9);
       headGrad.addColorStop(0, busLit ? "rgba(253, 224, 141, 0.55)" : "rgba(253, 224, 141, 0.22)");
       headGrad.addColorStop(1, "rgba(253, 224, 141, 0)");
@@ -449,7 +530,7 @@
       ctx.closePath();
       ctx.fill();
 
-      // Weather overlay: Rain
+      // Weather: Rain
       const rainVol = state.tracks.rain && state.tracks.rain.active ? state.tracks.rain.volume : 0;
       const rainCount = rainVol > 0 ? Math.round(28 + rainVol * 57) : 14;
       const rainAlpha = rainVol > 0 ? 0.18 + rainVol * 0.34 : 0.1;
@@ -469,7 +550,7 @@
         ctx.stroke();
       }
 
-      // Weather overlay: Fireplace warm vignette glow on glass
+      // Weather: Fireplace glow
       const fireVol = state.tracks.fire && state.tracks.fire.active ? state.tracks.fire.volume : 0;
       if (fireVol > 0) {
         const flicker = 0.85 + 0.15 * Math.sin(t * 0.012);
@@ -480,7 +561,7 @@
         ctx.fillRect(0, SKY_H - 70, SKY_W, 70);
       }
 
-      // Celebration floating light motes
+      // Celebration motes
       for (let i = this.motes.length - 1; i >= 0; i--) {
         const m = this.motes[i];
         m.x += m.vx * dt;
@@ -497,12 +578,12 @@
       }
     }
 
-    drawScope(t, strength, waveformData, isLocked) {
+    drawScope(t, strength, waveformData, freqData, isLocked) {
       const ctx = this.scopeCtx;
       ctx.fillStyle = "#06110d";
       ctx.fillRect(0, 0, SCOPE_W, SCOPE_H);
 
-      // Subtle CRT phosphor grid
+      // Phosphor grid
       ctx.strokeStyle = "rgba(74, 222, 128, 0.08)";
       ctx.lineWidth = 1;
       for (let gx = 42; gx < SCOPE_W; gx += 42) {
@@ -516,36 +597,89 @@
       ctx.lineTo(SCOPE_W, SCOPE_H / 2);
       ctx.stroke();
 
-      // Main oscilloscope waveform
       const color = isLocked ? "#4ade80" : strength > 0.55 ? "#fbbf24" : "#f59e0b";
       ctx.save();
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 2;
-      ctx.shadowColor = color;
-      ctx.shadowBlur = isLocked ? 10 : 5;
-      ctx.beginPath();
 
-      const mid = SCOPE_H / 2;
-      const samples = 105;
-      for (let i = 0; i <= samples; i++) {
-        const x = (i / samples) * SCOPE_W;
-        let audioAmp = 0;
-        if (waveformData) {
-          const idx = Math.floor((i / samples) * (waveformData.length - 1));
-          audioAmp = ((waveformData[idx] - 128) / 128) * 28;
+      if (this.scopeMode === "spectrum") {
+        const bars = 28;
+        const barW = (SCOPE_W - 20) / bars;
+        for (let i = 0; i < bars; i++) {
+          let val = 0;
+          if (freqData) {
+            const idx = Math.floor((i / bars) * (freqData.length * 0.65));
+            val = freqData[idx] / 255;
+          } else {
+            val = Math.abs(Math.sin(t * 0.004 + i * 0.45)) * 0.35 * strength + Math.random() * 0.14 * (1 - strength);
+          }
+          const h = Math.max(3, val * (SCOPE_H - 18));
+          const bx = 10 + i * barW;
+          const by = SCOPE_H - 8 - h;
+          ctx.fillStyle = val > 0.65 ? "#4ade80" : color;
+          ctx.fillRect(bx, by, barW - 3, h);
+          ctx.fillStyle = "#fde68a";
+          ctx.fillRect(bx, by - 2.5, barW - 3, 2);
         }
-        const carrier =
-          Math.sin(i * 0.24 + t * 0.008) * 14 * strength +
-          Math.sin(i * 0.11 - t * 0.004) * 6 * strength;
-        const staticNoise = (Math.random() - 0.5) * 24 * (1 - strength * 0.88);
-        const y = mid + carrier + audioAmp * 0.85 + staticNoise;
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+      } else if (this.scopeMode === "lissajous") {
+        // Dreamy dual-trace phase ribbon
+        ctx.lineWidth = 1.6;
+        for (let layer = 0; layer < 2; layer++) {
+          ctx.strokeStyle = layer === 0 ? color : "rgba(94, 234, 212, 0.65)";
+          ctx.shadowColor = ctx.strokeStyle;
+          ctx.shadowBlur = 8;
+          ctx.beginPath();
+          for (let i = 0; i <= 90; i++) {
+            const x = (i / 90) * SCOPE_W;
+            const phase = t * (layer === 0 ? 0.005 : -0.004);
+            const env = Math.sin((i / 90) * Math.PI);
+            let audioMod = 0;
+            if (waveformData) {
+              const idx = Math.floor((i / 90) * (waveformData.length - 1));
+              audioMod = ((waveformData[idx] - 128) / 128) * 22;
+            }
+            const y =
+              SCOPE_H / 2 +
+              Math.sin(i * (layer === 0 ? 0.18 : 0.25) + phase) * (18 * strength + 6) * env +
+              audioMod * 0.65;
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+        }
+      } else {
+        // Classic oscilloscope waveform
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        ctx.shadowColor = color;
+        ctx.shadowBlur = isLocked ? 10 : 5;
+        ctx.beginPath();
+        const mid = SCOPE_H / 2;
+        const samples = 105;
+        for (let i = 0; i <= samples; i++) {
+          const x = (i / samples) * SCOPE_W;
+          let audioAmp = 0;
+          if (waveformData) {
+            const idx = Math.floor((i / samples) * (waveformData.length - 1));
+            audioAmp = ((waveformData[idx] - 128) / 128) * 28;
+          }
+          const carrier =
+            Math.sin(i * 0.24 + t * 0.008) * 14 * strength +
+            Math.sin(i * 0.11 - t * 0.004) * 6 * strength;
+          const staticNoise = (Math.random() - 0.5) * 24 * (1 - strength * 0.88);
+          const y = mid + carrier + audioAmp * 0.85 + staticNoise;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
       }
-      ctx.stroke();
       ctx.restore();
 
-      // Subtle CRT scanline sheen
+      // Mode label corner watermark
+      ctx.fillStyle = "rgba(148, 163, 184, 0.5)";
+      ctx.font = "9px monospace";
+      const label = this.scopeMode === "wave" ? "WAVE" : this.scopeMode === "spectrum" ? "FFT" : "DUAL";
+      ctx.fillText(label, SCOPE_W - 32, 13);
+
+      // Scanlines
       ctx.fillStyle = "rgba(0, 0, 0, 0.14)";
       for (let sy = 0; sy < SCOPE_H; sy += 4) {
         ctx.fillRect(0, sy, SCOPE_W, 1);
@@ -555,44 +689,58 @@
     generatePostcardDataUrl(summary) {
       const c = document.createElement("canvas");
       c.width = 920;
-      c.height = 520;
+      c.height = 540;
       const ctx = c.getContext("2d");
 
-      // Background
-      const bg = ctx.createLinearGradient(0, 0, 0, 520);
-      bg.addColorStop(0, "#121a35");
+      const bg = ctx.createLinearGradient(0, 0, 0, 540);
+      bg.addColorStop(0, "#111936");
       bg.addColorStop(0.55, "#422d4f");
-      bg.addColorStop(1, "#1a1412");
+      bg.addColorStop(1, "#181210");
       ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, 920, 520);
+      ctx.fillRect(0, 0, 920, 540);
 
-      // Copy current skyline canvas into top frame
+      // Skyline snapshot
       ctx.save();
       ctx.beginPath();
-      ctx.roundRect(36, 36, 848, 210, 14);
+      ctx.roundRect(36, 34, 848, 210, 14);
       ctx.clip();
-      ctx.drawImage(this.skyCanvas, 36, 36, 848, 210);
+      ctx.drawImage(this.skyCanvas, 36, 34, 848, 210);
       ctx.restore();
       ctx.strokeStyle = "rgba(244, 178, 89, 0.55)";
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.roundRect(36, 36, 848, 210, 14);
+      ctx.roundRect(36, 34, 848, 210, 14);
       ctx.stroke();
 
-      // Typography
+      // QSL Stamp badge in corner
+      ctx.save();
+      ctx.translate(820, 294);
+      ctx.rotate(-0.12);
+      ctx.strokeStyle = "rgba(244, 178, 89, 0.65)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 38, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = "#f4b259";
+      ctx.font = "bold 11px monospace";
+      ctx.textAlign = "center";
+      ctx.fillText("QSL CARD", 0, -6);
+      ctx.font = "10px monospace";
+      ctx.fillText("MIDNIGHT FM", 0, 10);
+      ctx.restore();
+
       ctx.fillStyle = "#f4b259";
       ctx.font = "bold 30px -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif";
-      ctx.fillText("深夜调频电台 · 破晓纪念明信片", 40, 298);
+      ctx.fillText("深夜调频电台 · 破晓纪念明信片", 40, 296);
 
       ctx.fillStyle = "#cbd5e1";
-      ctx.font = "16px -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif";
+      ctx.font = "15px -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif";
       ctx.fillText(
-        `FM 88.0 — 108.0 MHz · ${summary.dateStr} · 破晓时刻 ${summary.clockStr}`,
+        `FM 88.0 — 108.0 MHz · ${summary.dateStr} · 破晓时刻 ${summary.clockStr} · 今夜唱片 ${summary.recordTitle || "《雨夜蓝调》"}`,
         40,
-        328
+        326
       );
 
-      // Stats boxes
       const cards = [
         { label: "点亮城市灯火", val: `${summary.litCount} / ${summary.totalCount} 扇窗` },
         { label: "氛围深度共鸣", val: `${summary.resonanceCount} 次共鸣` },
@@ -600,7 +748,7 @@
       ];
       cards.forEach((item, idx) => {
         const bx = 40 + idx * 286;
-        const by = 354;
+        const by = 352;
         ctx.fillStyle = "rgba(255, 255, 255, 0.06)";
         ctx.beginPath();
         ctx.roundRect(bx, by, 266, 84, 12);
@@ -623,7 +771,7 @@
       ctx.fillText(
         "“谢谢你在漫长黑夜里守着麦克风，让每一个孤单的电波都听见了温柔的回响。”",
         40,
-        482
+        492
       );
 
       return c.toDataURL("image/png");
